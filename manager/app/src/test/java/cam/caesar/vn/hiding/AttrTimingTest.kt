@@ -49,7 +49,7 @@ class AttrTimingTest {
         assertEquals(
             listOf(
                 "heap residue",
-                "ksu_types timing",
+                "root SELinux types timing",
                 "SELinuxFS same-FD transaction",
                 "SELinuxFS access tail",
                 "SELinuxFS context NUL tail",

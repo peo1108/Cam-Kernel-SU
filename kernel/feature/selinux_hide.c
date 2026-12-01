@@ -36,6 +36,7 @@
 #include "ksu.h"
 #include "policy/feature.h"
 #include "hook/lsm_hook.h"
+#include "util.h"
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 8, 0)
 // struct lsm_ctx, LSM_ATTR_CURRENT for the lsm_set_self_attr(2) hook
 #include <uapi/linux/lsm.h>
@@ -107,6 +108,17 @@ static void security_compute_av_user_with_policy(struct selinux_policy *policy, 
 // arguments to a static function while keeping its name, so a kallsyms call
 // could run with a mismatched ABI. The copies are built against this kernel's
 // headers, so they match the live policydb layout.
+// The three below are global and not always exported (#4030); the setxattr
+// hook falls back to the original when one is missing.
+static int (*cap_capable_fn)(const struct cred *cred, struct user_namespace *targ_ns, int cap,
+                             unsigned int opts) = NULL;
+static void (*audit_log_n_untrustedstring_fn)(struct audit_buffer *ab, const char *string, size_t len) = NULL;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+static int (*security_validate_transition_fn)(u32 oldsid, u32 newsid, u32 tasksid, u16 tclass) = NULL;
+#else
+static int (*security_validate_transition_fn)(struct selinux_state *state, u32 oldsid, u32 newsid, u32 tasksid,
+                                              u16 tclass) = NULL;
+#endif
 
 static write_op_fn *context_write, *access_write;
 // Never cleared once set: a caller that loaded my_write_* before the unhook
@@ -115,13 +127,11 @@ static write_op_fn orig_context_write, orig_access_write;
 static bool context_write_hooked, access_write_hooked;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-#define ksu_avc_has_perm_compat(...) avc_has_perm(__VA_ARGS__)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(__VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition(__VA_ARGS__)
+#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(__VA_ARGS__)
 #else
-#define ksu_avc_has_perm_compat(...) avc_has_perm(&selinux_state, __VA_ARGS__)
 #define ksu_security_bounded_transition_compat(...) security_bounded_transition(&selinux_state, __VA_ARGS__)
-#define ksu_security_validate_transition_compat(...) security_validate_transition(&selinux_state, __VA_ARGS__)
+#define ksu_security_validate_transition_compat(...) security_validate_transition_fn(&selinux_state, __VA_ARGS__)
 #endif
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)
@@ -442,7 +452,7 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         goto call_orig;
 
     // Keep native force parsing for callers with CAP_MAC_ADMIN
-    if (!cap_capable(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
+    if (!cap_capable_fn || !cap_capable_fn(current_cred(), &init_user_ns, CAP_MAC_ADMIN, CAP_OPT_NOAUDIT))
         goto call_orig;
 
     sbsec = ksu_selinux_superblock(inode->i_sb);
@@ -487,13 +497,16 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
         struct audit_buffer *ab;
         size_t audit_size = value ? size : 0;
 
+        if (!audit_log_n_untrustedstring_fn)
+            goto call_orig;
+
         // Strip only final NUL so embedded NUL bytes remain in audit log
         if (audit_size && ((const char *)value)[audit_size - 1] == '\0')
             audit_size--;
         ab = audit_log_start(audit_context(), GFP_ATOMIC, AUDIT_SELINUX_ERR);
         if (ab) {
             audit_log_format(ab, "op=setxattr invalid_context=");
-            audit_log_n_untrustedstring(ab, value, audit_size);
+            audit_log_n_untrustedstring_fn(ab, value, audit_size);
             audit_log_end(ab);
         }
     }
@@ -503,6 +516,8 @@ static int __nocfi my_inode_setxattr(struct dentry *dentry, const char *name, co
     rc = ksu_avc_has_perm_compat(sid, newsid, isec->sclass, FILE__RELABELTO, &ad);
     if (rc)
         return rc;
+    if (!security_validate_transition_fn)
+        goto call_orig;
     rc = ksu_security_validate_transition_compat(isec->sid, newsid, sid, isec->sclass);
     if (rc)
         return rc;
@@ -636,6 +651,19 @@ static int ksu_selinux_hide_enable()
         return -ENOSYS;
     }
     hook_selinux_status_open();
+
+    cap_capable_fn = find_kernel_symbol_exact("cap_capable");
+    if (!cap_capable_fn) {
+        pr_warn("cap_capable not found!\n");
+    }
+    audit_log_n_untrustedstring_fn = find_kernel_symbol_exact("audit_log_n_untrustedstring");
+    if (!audit_log_n_untrustedstring_fn) {
+        pr_warn("audit_log_n_untrustedstring not found!\n");
+    }
+    security_validate_transition_fn = find_kernel_symbol_exact("security_validate_transition");
+    if (!security_validate_transition_fn) {
+        pr_warn("security_validate_transition not found!\n");
+    }
 
     write_op_fn my;
     // write_op is a generic symbol name; confirm the slots hold selinuxfs's own

@@ -3,14 +3,13 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.7 - 2026-12-01
-- Rule ẩn root v35 theo Duck Detector bản 1/12; kernel nhận các bản sửa mới của bản gốc (cần cài lại LKM); Duck bản 1/12 có 2 báo động nhầm, gặp cả trên máy không root
+- Rule ẩn root v35 theo Duck Detector bản 1/12; kernel nhận các bản sửa mới của bản gốc (cần cài lại LKM)
 ### Thay đổi
 - Rule ẩn root v35: theo Duck Detector tới bản nightly 1/12 (36a2174d). Đã quét trên Y700 bằng chính bản Duck này: các phép dò root mới (đo thời gian faccessat/fchownat và statx, các phép thử selinuxfs, mount của App Zygote) đều không bắt được Cam. Trang Kiểm tra ẩn root liệt kê thêm những phép đo của Duck mà app chưa tự chạy
 - Kernel (theo bản gốc): ẩn SELinux tìm thêm ba hàm của kernel theo tên thay vì liên kết thẳng, nên nạp được trên kernel không xuất các hàm đó; lệnh sửa sepolicy đòi thêm quyền nạp policy của SELinux (camd và app vẫn có quyền này); thêm hỗ trợ kernel android17-6.18. Có hiệu lực khi cài lại LKM
 - camd (theo bản gốc): nạp LKM khi máy đang chạy (late-load) nay làm trong không gian mount của init; lúc khởi động không giải nén lại các công cụ đã có sẵn; tắt module và xoá cấu hình module kiểm tra tên module trước
 ### Lưu ý
-- Duck Detector bản 1/12 có hai mục báo nhầm, máy không root cũng bị, không phải do Cam: thẻ LSPosed thỉnh thoảng đỏ ("tín hiệu LSPosed rủi ro cao") do phép đo thời gian Binder bị nhiễu (trên Y700 đỏ 2/10 lần quét; tắt hẳn Duck rồi mở lại thường hết), và thẻ Bộ nhớ luôn cảnh báo vì Duck không được phép theo dõi `/proc/self/mem` của chính nó, như mọi app thường trên Android
-- Kernel của bản này chưa thử trên Y700; app và camd không đổi gì khác ngoài các mục trên
+- Đã thử kernel của beta.1 trên Y700 (ZUXOS 2.0.12.088): nạp được, ẩn SELinux không chậm hơn kernel gốc đáng kể (đo được dưới 17 ns, giới hạn 50 ns), lệnh sửa sepolicy vẫn chạy; Duck Detector (nightly 1/12) không có mục nguy hiểm nào, chỉ 2 cảnh báo do bật gỡ lỗi USB như trước; Luna 8/8
 
 ## 1.2.6 - 2026-11-22
 - Thử nghiệm: giả key attestation (keystore2) bằng keybox của bạn, để app đích có thể qua Play Integrity mức STRONG; ẩn SELinux chặn thêm một cách dò root (cần cài lại LKM); sửa lỗi Trang chủ có thể treo ("không phản hồi") khi mở app

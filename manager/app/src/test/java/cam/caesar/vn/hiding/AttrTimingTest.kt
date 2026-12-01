@@ -46,7 +46,17 @@ class AttrTimingTest {
         val shipped = HidingRules.parse(file)!!
         // the file still names the App Zygote timing for older apps; this one runs it (camd)
         assertTrue(file.contains("\"App Zygote attr/current timing\""))
-        assertEquals(listOf("heap residue"), shipped.duckPending)
+        assertEquals(
+            listOf(
+                "heap residue",
+                "ksu_types timing",
+                "SELinuxFS same-FD transaction",
+                "SELinuxFS access tail",
+                "SELinuxFS context NUL tail",
+                "faccessat/fchownat timing",
+            ),
+            shipped.duckPending,
+        )
         // a copy written back keeps them; rules from before version 3 have none
         assertEquals(shipped, HidingRules.parse(shipped.toJson()))
         val old = shipped.toJson().replace(Regex(",\"duckPending\":\\[[^]]*]"), "")

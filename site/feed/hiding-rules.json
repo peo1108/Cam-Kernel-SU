@@ -1,9 +1,9 @@
 {
-  "version": 32,
-  "updated": "2026-11-22",
-  "duckDetector": "7c5adcb47a5291d05789cab1e29b20e26c69e15f",
-  "duckDetectorAt": "2026-11-21T09:33:03Z",
-  "duckPending": ["heap residue", "App Zygote attr/current timing"],
+  "version": 33,
+  "updated": "2026-12-01",
+  "duckDetector": "36a2174d43603a9836f908173901777a6f6d07a6",
+  "duckDetectorAt": "2026-12-01T04:07:48Z",
+  "duckPending": ["heap residue", "App Zygote attr/current timing", "ksu_types timing", "SELinuxFS same-FD transaction", "SELinuxFS access tail", "SELinuxFS context NUL tail", "faccessat/fchownat timing"],
   "mountSources": ["KSU", "APatch", "magisk", "worker"],
   "mapMarkers": [
     "/data/adb/", "/debug_ramdisk/", "/sbin/",

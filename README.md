@@ -50,7 +50,7 @@ Phiên bản được tính từ lịch sử git (`git rev-list --count HEAD` v�
 
 ## Giấy phép
 
-- Thư mục `kernel/`: [GPL-2.0](kernel/LICENSE)
+- Thư mục `kernel/` và `uapi/`: [GPL-2.0](kernel/LICENSE); header trong `uapi/` có thêm [Linux-syscall-note](https://spdx.org/licenses/Linux-syscall-note.html) để chương trình userspace include được
 - Phần còn lại: [GPL-3.0](LICENSE)
 
 Bản quyền mã nguồn gốc thuộc về [weishu](https://github.com/tiann) và [các tác giả KernelSU](https://github.com/tiann/KernelSU/graphs/contributors).

@@ -3,8 +3,9 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.7 - 2026-12-01
-- Rule ẩn root v35 theo Duck Detector bản 1/12; kernel nhận các bản sửa mới của bản gốc (cần cài lại LKM)
+- Rule ẩn root v36 theo Duck Detector bản 2/12; kernel nhận các bản sửa mới của bản gốc (cần cài lại LKM)
 ### Thay đổi
+- Rule ẩn root v36: theo Duck Detector tới bản nightly 2/12 (549f5dee). Các phép dò mới của bản 2/12 nhắm Zygisk (nhãn SELinux và rule do module Zygisk thêm, dấu vết trong linker) và thẻ TEE/Strongbox, không nhắm thứ Cam có
 - Rule ẩn root v35: theo Duck Detector tới bản nightly 1/12 (36a2174d). Đã quét trên Y700 bằng chính bản Duck này: các phép dò root mới (đo thời gian faccessat/fchownat và statx, các phép thử selinuxfs, mount của App Zygote) đều không bắt được Cam. Trang Kiểm tra ẩn root liệt kê thêm những phép đo của Duck mà app chưa tự chạy
 - Kernel (theo bản gốc): ẩn SELinux tìm thêm ba hàm của kernel theo tên thay vì liên kết thẳng, nên nạp được trên kernel không xuất các hàm đó; lệnh sửa sepolicy đòi thêm quyền nạp policy của SELinux (camd và app vẫn có quyền này); thêm hỗ trợ kernel android17-6.18. Có hiệu lực khi cài lại LKM
 - camd (theo bản gốc): nạp LKM khi máy đang chạy (late-load) nay làm trong không gian mount của init; lúc khởi động không giải nén lại các công cụ đã có sẵn; tắt module và xoá cấu hình module kiểm tra tên module trước

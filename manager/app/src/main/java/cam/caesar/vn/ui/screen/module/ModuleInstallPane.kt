@@ -68,8 +68,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
  * Installing modules in the pane beside the Module list: a browser that lists folders and zips, and
@@ -306,7 +307,7 @@ private fun InstallFlash(state: ModuleInstallUi, vm: ModuleInstallViewModel, bot
         } else {
             {
                 GlassIconButton(onClick = { vm.saveLog { CamToast.show(context, it) } }) {
-                    Icon(MiuixIcons.Download, contentDescription = stringResource(R.string.save_log), tint = colorScheme.onSurface)
+                    Icon(MiuixIcons.Symbol.Download.toImageVector(), contentDescription = stringResource(R.string.save_log), tint = colorScheme.onSurface)
                 }
             }
         },

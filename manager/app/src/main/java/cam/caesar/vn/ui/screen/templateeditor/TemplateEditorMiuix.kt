@@ -46,12 +46,13 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Ok
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
  * @author weishu
@@ -181,7 +182,7 @@ private fun TopBar(
                         modifier = Modifier.graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onSurface
                     )
@@ -195,7 +196,7 @@ private fun TopBar(
                                 onClick = onDelete
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Delete,
+                                    imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                                     contentDescription = stringResource(id = R.string.app_profile_template_delete),
                                     tint = colorScheme.onBackground
                                 )
@@ -207,7 +208,7 @@ private fun TopBar(
                                 onClick = onSave
                             ) {
                                 Icon(
-                                    imageVector = MiuixIcons.Ok,
+                                    imageVector = MiuixIcons.Symbol.Ok.toImageVector(),
                                     contentDescription = stringResource(id = R.string.app_profile_template_save),
                                     tint = colorScheme.onBackground
                                 )

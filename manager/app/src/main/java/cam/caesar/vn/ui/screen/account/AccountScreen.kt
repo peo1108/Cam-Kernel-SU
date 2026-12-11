@@ -68,10 +68,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import java.text.DateFormat
 import java.util.Date
 
@@ -170,7 +171,7 @@ fun AccountScreen() {
                             val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
                             Icon(
                                 modifier = Modifier.graphicsLayer { if (rtl) scaleX = -1f },
-                                imageVector = MiuixIcons.Back,
+                                imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                                 contentDescription = null,
                                 tint = colorScheme.onBackground,
                             )

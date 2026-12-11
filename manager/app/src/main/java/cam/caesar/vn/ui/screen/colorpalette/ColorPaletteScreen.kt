@@ -7,7 +7,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.dropUnlessResumed
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.materialkolor.PaletteStyle
+import cam.caesar.vn.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import cam.caesar.vn.CamApplication
 import cam.caesar.vn.ui.intro.IntroSplash

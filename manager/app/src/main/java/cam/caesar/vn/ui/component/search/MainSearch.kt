@@ -49,6 +49,7 @@ import cam.caesar.vn.ui.component.liquid.lens
 import cam.caesar.vn.ui.component.liquid.rememberGravityRotatedHighlight
 import cam.caesar.vn.ui.component.liquid.vibrancy
 import cam.caesar.vn.ui.theme.isInDarkTheme
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -116,7 +117,7 @@ private fun Modifier.liquidGlass(backdrop: Backdrop, isBlurEnabled: Boolean, sha
                         blur(4.dp.toPx(), 4.dp.toPx())
                         lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                     },
-                    highlight = { highlight.value.copy(alpha = 0.75f) },
+                    onDrawFront = { drawEdgeStroke(shape, highlight.value, 0.75f) },
                     onDrawSurface = { drawRect(containerColor) },
                 )
             } else {

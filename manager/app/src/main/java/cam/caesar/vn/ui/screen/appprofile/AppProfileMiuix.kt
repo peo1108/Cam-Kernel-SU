@@ -108,12 +108,13 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import cam.caesar.vn.ui.component.expand.expandClick
 import cam.caesar.vn.ui.component.expand.expandSource
 
@@ -485,7 +486,7 @@ private fun TopBar(
                         modifier = Modifier.graphicsLayer {
                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         },
-                        imageVector = MiuixIcons.Back,
+                        imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                         contentDescription = null,
                         tint = colorScheme.onBackground
                     )
@@ -520,7 +521,7 @@ private fun AppMenu(
         modifier = Modifier.morphAnchor(moreMorph),
     ) {
         MorphIcon(moreMorph) { Icon(
-            imageVector = MiuixIcons.MoreCircle,
+            imageVector = MiuixIcons.Symbol.MoreCircle.toImageVector(),
             tint = colorScheme.onSurface,
             contentDescription = stringResource(id = R.string.settings)
         ) }

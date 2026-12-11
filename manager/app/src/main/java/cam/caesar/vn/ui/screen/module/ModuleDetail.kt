@@ -51,10 +51,11 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Undo
-import top.yukonga.miuix.kmp.icon.extended.UploadCloud
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Undo
+import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /** A module's name as its row shows it; [compact] (a row beside a detail, the detail's header) keeps it to one line. */
 @Composable
@@ -269,7 +270,7 @@ private fun ModuleDetailButtons(
         Spacer(Modifier.weight(1f))
         if (hasUpdate && !module.remove) {
             DetailButton(
-                icon = MiuixIcons.UploadCloud,
+                icon = MiuixIcons.Symbol.UploadCloud.toImageVector(),
                 label = stringResource(R.string.module_update),
                 background = colorScheme.tertiaryContainer.copy(alpha = 0.6f),
                 tint = colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
@@ -277,7 +278,7 @@ private fun ModuleDetailButtons(
             )
         }
         DetailButton(
-            icon = if (module.remove) MiuixIcons.Undo else MiuixIcons.Delete,
+            icon = if (module.remove) MiuixIcons.Symbol.Undo.toImageVector() else MiuixIcons.Symbol.Delete.toImageVector(),
             label = stringResource(if (module.remove) R.string.undo else R.string.uninstall),
             background = buttonBg,
             tint = tint,

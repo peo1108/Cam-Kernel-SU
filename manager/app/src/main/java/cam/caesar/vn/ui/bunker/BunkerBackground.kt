@@ -27,7 +27,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import cam.caesar.vn.ui.intro.IntroPaths
 import cam.caesar.vn.ui.intro.IntroText
 import top.yukonga.miuix.kmp.basic.PullToRefreshState
-import top.yukonga.miuix.kmp.blur.sensor.rememberDeviceTilt
+import top.yukonga.miuix.kmp.material.sensor.rememberDeviceTilt
 import kotlin.math.abs
 
 /**

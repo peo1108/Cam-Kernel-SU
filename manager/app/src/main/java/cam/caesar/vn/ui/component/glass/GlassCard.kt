@@ -16,13 +16,15 @@ import cam.caesar.vn.ui.component.liquid.lens
 import cam.caesar.vn.ui.component.liquid.vibrancy
 import cam.caesar.vn.ui.component.pagerise.pageRiseCard
 import cam.caesar.vn.ui.theme.isInDarkTheme
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
+import top.yukonga.miuix.kmp.material.EdgeStroke
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardColors
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
-import top.yukonga.miuix.kmp.blur.highlight.Highlight
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import kotlin.math.min
 
@@ -120,14 +122,14 @@ fun Modifier.glassSurface(
     tint: Color,
     blur: Dp,
     lens: Boolean,
-    highlight: (() -> Highlight)? = null,
+    highlight: (() -> EdgeStroke)? = null,
     refraction: GlassRefraction? = null,
     source: Backdrop? = LocalGlassBackdrop.current,
     downscale: Int = 1,
 ): Modifier {
     val backdrop = source ?: return this.background(tint, shape)
     val dark = isInDarkTheme()
-    val rim = highlight ?: { if (dark) Highlight.GlassStrokeSmallDark else Highlight.GlassStrokeSmallLight }
+    val rim = highlight ?: { if (dark) GlassEdgeStrokes.SmallDark else GlassEdgeStrokes.SmallLight }
     val r = refraction ?: GlassRefraction(GlassDefaults.cardLensHeight, GlassDefaults.cardLensAmount)
     return this.drawBackdrop(
         backdrop = backdrop,
@@ -135,7 +137,7 @@ fun Modifier.glassSurface(
         effects = {
             // >1 samples at reduced resolution: cheaper for a few large surfaces, but costlier
             // than full resolution when many small cards each allocate a downscaled layer.
-            downscaleFactor = downscale
+            downscaleFactor = downscale.toFloat()
             vibrancy()
             blur(blur.toPx(), blur.toPx())
             if (lens) {
@@ -147,7 +149,7 @@ fun Modifier.glassSurface(
                 )
             }
         },
-        highlight = { rim() },
+        onDrawFront = { drawEdgeStroke(shape, rim()) },
         onDrawSurface = { drawRect(tint) },
     )
 }

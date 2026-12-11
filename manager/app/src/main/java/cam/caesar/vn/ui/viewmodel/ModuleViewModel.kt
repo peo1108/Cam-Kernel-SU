@@ -155,9 +155,17 @@ class ModuleViewModel(
         viewModelScope.launch {
             val magiskInstalled = withContext(Dispatchers.IO) { hasMagisk() }
             val isSafeMode = Cam.isSafeMode
+            // With Magisk installed the page lists nothing, so a search left open has nothing to show.
+            if (magiskInstalled) searchQuery.value = ""
             _uiState.update {
                 it.copy(
                     magiskInstalled = magiskInstalled,
+                    searchStatus = if (magiskInstalled) it.searchStatus.copy(
+                        searchText = "",
+                        current = SearchStatus.Status.COLLAPSED,
+                        resultStatus = SearchStatus.ResultStatus.DEFAULT,
+                    ) else it.searchStatus,
+                    searchResults = if (magiskInstalled) emptyList() else it.searchResults,
                     isSafeMode = isSafeMode,
                 )
             }
@@ -165,6 +173,7 @@ class ModuleViewModel(
     }
 
     fun updateSearchStatus(status: SearchStatus) {
+        if (_uiState.value.magiskInstalled) return
         val previous = _uiState.value.searchStatus
         _uiState.update { it.copy(searchStatus = status) }
         if (previous.searchText != status.searchText) {

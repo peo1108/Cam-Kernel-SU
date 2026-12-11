@@ -2,7 +2,7 @@ package cam.caesar.vn.ui.screen.colorpalette
 
 import android.net.Uri
 import androidx.compose.runtime.Immutable
-import com.materialkolor.PaletteStyle
+import cam.caesar.vn.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import cam.caesar.vn.ui.screen.settings.SettingsUiState
 import cam.caesar.vn.ui.theme.ColorMode

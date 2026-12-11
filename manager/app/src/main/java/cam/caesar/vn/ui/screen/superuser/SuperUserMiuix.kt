@@ -146,13 +146,14 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.MoreCircle
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Notes
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import cam.caesar.vn.ui.component.expand.expandClick
 import cam.caesar.vn.ui.component.expand.expandSource
 import cam.caesar.vn.ui.component.glass.GlassDefaults
@@ -314,7 +315,7 @@ private fun SuperUserSortButton(uiState: SuperUserUiState, actions: SuperUserAct
             modifier = Modifier.morphAnchor(sortMorph),
         ) {
             MorphIcon(sortMorph) { Icon(
-                imageVector = MiuixIcons.Sort,
+                imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
                 tint = colorScheme.onSurface,
                 contentDescription = stringResource(R.string.menu_sort)
             ) }
@@ -383,7 +384,7 @@ private fun SuperUserMoreButton(uiState: SuperUserUiState, actions: SuperUserAct
             modifier = Modifier.morphAnchor(moreMorph),
         ) {
             MorphIcon(moreMorph) { Icon(
-                imageVector = MiuixIcons.MoreCircle,
+                imageVector = MiuixIcons.Symbol.MoreCircle.toImageVector(),
                 tint = colorScheme.onSurface,
                 contentDescription = null
             ) }
@@ -429,7 +430,7 @@ private fun SuperUserList(
                                     modifier = Modifier.expandSource(SOURCE_SULOG, corner = GlassDefaults.dropletSize / 2),
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Notes,
+                                        imageVector = MiuixIcons.Symbol.Notes.toImageVector(),
                                         tint = colorScheme.onSurface,
                                         contentDescription = stringResource(R.string.settings_sulog)
                                     )
@@ -758,7 +759,7 @@ private fun GroupItem(
                         rotationZ = arrowRotation
                     }
                     .size(width = 10.dp, height = 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
             )

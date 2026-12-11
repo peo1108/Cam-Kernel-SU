@@ -35,8 +35,9 @@ import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
+import top.yukonga.miuix.kmp.symbol.toImageVector
 
 /**
  * Glass card with an icon/title/summary row that expands to [content] when tapped.
@@ -92,7 +93,7 @@ fun GlassExpandableCard(
                                 rotationZ = arrowRotation
                             }
                             .size(width = 10.dp, height = 16.dp),
-                        imageVector = MiuixIcons.Basic.ArrowRight,
+                        imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                         contentDescription = null,
                         colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
                     )

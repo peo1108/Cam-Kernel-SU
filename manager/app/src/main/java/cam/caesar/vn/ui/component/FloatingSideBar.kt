@@ -69,6 +69,7 @@ import cam.caesar.vn.ui.component.miuix.animation.DampedDragAnimation
 import cam.caesar.vn.ui.component.miuix.animation.InteractiveHighlight
 import cam.caesar.vn.ui.theme.isInDarkTheme
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.material.drawEdgeStroke
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.blur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
@@ -262,7 +263,7 @@ fun FloatingSideBar(
                                 blur(4.dp.toPx(), 4.dp.toPx())
                                 lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())
                             },
-                            highlight = { baseHighlight.value.copy(alpha = 0.75f) },
+                            onDrawFront = { drawEdgeStroke(pillShape, baseHighlight.value, 0.75f) },
                             layerBlock = {
                                 val s = lerp(1f, 1f + 16.dp.toPx() / size.height.coerceAtLeast(1f), dampedDragAnimation.pressProgress)
                                 scaleX = s
@@ -333,7 +334,7 @@ fun FloatingSideBar(
                                 chromaticAberration = 0.5f,
                             )
                         },
-                        highlight = { pillHighlight.value.copy(alpha = dampedDragAnimation.pressProgress) },
+                        onDrawFront = { drawEdgeStroke(pillShape, pillHighlight.value, dampedDragAnimation.pressProgress) },
                         layerBlock = {
                             scaleX = dampedDragAnimation.scaleX
                             scaleY = dampedDragAnimation.scaleY

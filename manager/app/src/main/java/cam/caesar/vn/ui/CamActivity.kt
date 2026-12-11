@@ -514,7 +514,7 @@ val LocalMainPagerState = staticCompositionLocalOf<MainPagerState> { error("Loca
 @Composable
 fun MainScreen(
     initialPage: Int = 0,
-    pagerInterceptionMode: Int = PagerInterceptionMode.CrossAxisInterceptor.ordinal,
+    pagerInterceptionMode: Int = PagerInterceptionMode.CrossAxis.ordinal,
     onPageChanged: (Int) -> Unit = {},
 ) {
     val navController = LocalNavigator.current
@@ -532,7 +532,7 @@ fun MainScreen(
     val pagerMode = PagerInterceptionMode.entries.getOrElse(pagerInterceptionMode) {
         PagerInterceptionMode.Native
     }
-    val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxisInterceptor
+    val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxis
     var userScrollEnabled by remember(isFullFeatured) { mutableStateOf(isFullFeatured) }
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
@@ -590,9 +590,7 @@ fun MainScreen(
     }
     val blurBackdrop = rememberBlurBackdrop(enableBlur)
 
-    val backdrop = rememberLayerBackdrop {
-        drawContent()
-    }
+    val backdrop = rememberLayerBackdrop()
     val glassBackdrop = LocalGlassBackdrop.current
     // Same rule as BlurredBar: an animated background is replaced by a static stand-in color
     // (sampling it would re-record every frame; sampling nothing renders black).
@@ -652,12 +650,17 @@ fun MainScreen(
         LocalListDetail provides listDetail,
     ) {
         val contentReady = rememberContentReady()
+        val pagerFlingBehavior = flingBehavior(
+            state = mainPagerState.pagerState,
+            snapAnimationSpec = PagerNavigationSpringSpec,
+        )
         val pagerContent = @Composable { bottomInnerPadding: Dp ->
             Box(modifier = if (blurBackdrop != null) Modifier.layerBackdrop(blurBackdrop) else Modifier) {
                 HorizontalPager(
                     modifier = Modifier
                         .pagerGestureOverride(
                             pagerState = mainPagerState.pagerState,
+                            flingBehavior = pagerFlingBehavior,
                             mode = pagerMode,
                             enabled = pagerSwipe,
                         )
@@ -674,10 +677,7 @@ fun MainScreen(
                             orientation = androidx.compose.foundation.gestures.Orientation.Horizontal,
                         )
                     },
-                    flingBehavior = flingBehavior(
-                        state = mainPagerState.pagerState,
-                        snapAnimationSpec = PagerNavigationSpringSpec,
-                    ),
+                    flingBehavior = pagerFlingBehavior,
                 ) { page ->
                     val isCurrentPage = page == settledPage
                     PageRiseBox(mainPagerState.pageSwitch.page(page)) {

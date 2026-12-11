@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import top.yukonga.miuix.kmp.material.GlassEdgeStrokes
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -44,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import cam.caesar.vn.ui.theme.isInDarkTheme
 import top.yukonga.miuix.kmp.basic.PopupPositionProvider
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.highlight.Highlight
 import top.yukonga.miuix.kmp.overlay.OverlayListPopup
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -64,7 +64,7 @@ internal fun Modifier.overlayGlass(shape: RoundedCornerShape, downscale: Int = 1
         blur = GlassDefaults.dialogBlur,
         downscale = downscale,
         lens = lens,
-        highlight = { if (dark) Highlight.GlassStrokeMiddleDark else Highlight.GlassStrokeMiddleLight },
+        highlight = { if (dark) GlassEdgeStrokes.MiddleDark else GlassEdgeStrokes.MiddleLight },
         refraction = GlassRefraction(GlassDefaults.dialogLensHeight, GlassDefaults.dialogLensAmount),
         source = LocalGlassOverlayBackdrop.current ?: LocalGlassBackdrop.current,
     )

@@ -1,7 +1,7 @@
 package cam.caesar.vn.ui.screen.settings
 
 import androidx.compose.runtime.Immutable
-import com.materialkolor.PaletteStyle
+import cam.caesar.vn.ui.theme.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 
 @Immutable

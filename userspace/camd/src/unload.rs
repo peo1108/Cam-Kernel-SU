@@ -37,21 +37,26 @@ fn find_su_domain_pids() -> Vec<i32> {
     pids
 }
 
-/// The driver and fd wrapper anon inodes (the kernel's `[ksu_driver*]`, `[ksu_fdwrapper]`).
-fn is_driver_fd(target: &str, driver: &str, wrapper: &str) -> bool {
-    target.contains(driver) || target.contains(wrapper)
+/// The driver, fd wrapper and UID policy anon inodes (the kernel's `[ksu_driver*]`,
+/// `[ksu_fdwrapper]`, `[ksu_uid_policy]`).
+fn is_driver_fd(target: &str, names: &[String; 3]) -> bool {
+    names.iter().any(|name| target.contains(name.as_str()))
 }
 
-fn driver_fd_names() -> (String, String) {
-    (hidden!("[ksu_driver"), hidden!("[ksu_fdwrapper]"))
+fn driver_fd_names() -> [String; 3] {
+    [
+        hidden!("[ksu_driver"),
+        hidden!("[ksu_fdwrapper]"),
+        hidden!("[ksu_uid_policy]"),
+    ]
 }
 
-/// Find PIDs of processes holding driver or fd wrapper file descriptors.
+/// Find PIDs of processes holding driver, fd wrapper or UID policy file descriptors.
 /// Returns a list of PIDs excluding our own.
 fn find_driver_fd_holders() -> Vec<i32> {
     let my_pid = std::process::id() as i32;
     let mut pids = Vec::new();
-    let (driver, wrapper) = driver_fd_names();
+    let names = driver_fd_names();
 
     let Ok(entries) = fs::read_dir("/proc") else {
         return pids;
@@ -75,7 +80,7 @@ fn find_driver_fd_holders() -> Vec<i32> {
             let link_path = fd_entry.path();
             if let Ok(target) = fs::read_link(&link_path) {
                 let target_str = target.to_string_lossy();
-                if is_driver_fd(&target_str, &driver, &wrapper) {
+                if is_driver_fd(&target_str, &names) {
                     pids.push(pid);
                     break;
                 }
@@ -94,12 +99,12 @@ fn kill_pids(pids: &[i32], signal: i32) {
     }
 }
 
-/// Close all driver and fd wrapper fds held by the current process.
+/// Close all driver, fd wrapper and UID policy fds held by the current process.
 fn close_driver_fds() {
     let Ok(entries) = fs::read_dir("/proc/self/fd") else {
         return;
     };
-    let (driver, wrapper) = driver_fd_names();
+    let names = driver_fd_names();
 
     for entry in entries.flatten() {
         let Ok(fd) = entry.file_name().to_string_lossy().parse::<i32>() else {
@@ -107,7 +112,7 @@ fn close_driver_fds() {
         };
         if let Ok(target) = fs::read_link(entry.path()) {
             let target_str = target.to_string_lossy();
-            if is_driver_fd(&target_str, &driver, &wrapper) {
+            if is_driver_fd(&target_str, &names) {
                 info!("unload: closing fd {fd} -> {target_str}");
                 unsafe {
                     libc::close(fd);
@@ -148,7 +153,7 @@ pub fn unload() -> Result<()> {
         kill_pids(&fd_pids, libc::SIGKILL);
     }
 
-    // 3. Close all our own driver and fd wrapper fds
+    // 3. Close all our own driver, fd wrapper and UID policy fds
     info!("unload: closing all driver fds...");
     close_driver_fds();
 

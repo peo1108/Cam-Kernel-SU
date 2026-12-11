@@ -136,13 +136,14 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.basic.ArrowRight
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Filter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import cam.caesar.vn.ui.component.WarningLevel
 
 @Composable
@@ -256,7 +257,7 @@ private fun SulogList(
                             onClick = actions.onCleanFile,
                         ) {
                             Icon(
-                                imageVector = MiuixIcons.Delete,
+                                imageVector = MiuixIcons.Symbol.Delete.toImageVector(),
                                 tint = colorScheme.onSurface,
                                 contentDescription = stringResource(R.string.sulog_clean_title),
                             )
@@ -292,7 +293,7 @@ private fun SulogList(
                                 modifier = Modifier.morphAnchor(filterMorph),
                             ) {
                                 MorphIcon(filterMorph) { Icon(
-                                    imageVector = MiuixIcons.Filter,
+                                    imageVector = MiuixIcons.Symbol.Filter.toImageVector(),
                                     tint = colorScheme.onSurface,
                                     contentDescription = stringResource(R.string.sulog_filter_title),
                                 ) }
@@ -312,7 +313,7 @@ private fun SulogList(
                                         modifier = Modifier.graphicsLayer {
                                             if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                                         },
-                                        imageVector = MiuixIcons.Back,
+                                        imageVector = MiuixIcons.Symbol.ChevronBackward.toImageVector(),
                                         contentDescription = null,
                                         tint = colorScheme.onSurface,
                                     )
@@ -647,7 +648,7 @@ private fun SulogEntryCard(
                     }
                     .padding(start = 8.dp)
                     .size(width = 10.dp, height = 16.dp),
-                imageVector = MiuixIcons.Basic.ArrowRight,
+                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
             )

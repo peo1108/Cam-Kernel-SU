@@ -25,7 +25,7 @@ class SolidBackdrop(val color: Color) : Backdrop {
         density: Density,
         coordinates: LayoutCoordinates?,
         layerBlock: (GraphicsLayerScope.() -> Unit)?,
-        downscaleFactor: Int,
+        downscaleFactor: Float,
     ) {
         drawRect(color)
     }

@@ -3,11 +3,14 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.7 - 2026-12-01
-- Rule ẩn root v38 theo Duck Detector bản 9/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM)
+- Rule ẩn root v38 theo Duck Detector bản 9/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
 ### Thay đổi
 - Rule ẩn root v38: theo Duck Detector tới bản 9/12 (dcb2fb79). Các phép dò mới nhắm Zygisk (thư mục làm việc của NeoZygisk, NyaZygisk, KazeZygisk trong /data/system) và hook trong tiến trình app (kiểm mã của libc, libart, linker trong bộ nhớ), không nhắm thứ Cam có
 - Kernel và camd (theo bản gốc): cứu hộ fastbootd. Lúc máy đang khởi động, bấm Tăng âm lượng 3 lần trong 5 giây thì máy khởi động lại vào fastbootd thay vì vào hệ thống (máy có phân vùng động, như Y700); bấm Giảm âm lượng 3 lần vẫn là chế độ an toàn. Chỉ chạy khi LKM được nạp lúc khởi động (đã cài vào init_boot). Có hiệu lực khi cài lại LKM
 - camd (theo bản gốc): không cài module khi máy đang ở chế độ an toàn
+- Kernel (theo bản gốc): root đọc được danh sách app đang có root hay bị gỡ mount module, và nhận thông báo khi danh sách đổi (cho module dùng, thay vì đọc lại liên tục). Phiên bản giao tiếp kernel lên 8: app và camd của bản này cần LKM của bản này, nên cài lại LKM sau khi cập nhật
+- App (theo bản gốc): cập nhật thư viện giao diện Miuix (bộ icon mới), Kotlin và Compose. Giao diện kính của Cam giữ nguyên; viền sáng của kính, thanh điều hướng nổi và ô tìm kiếm vẽ bằng API viền mới của Miuix
+- Trang Module: khi máy có Magisk, ô tìm kiếm tự đóng (danh sách module trống khi đó)
 - Rule ẩn root v37: theo Duck Detector tới bản nightly 4/12 (c1702055). Các phép dò mới nhắm Zygisk và LSPlt (đoạn RELRO bị thay trong bộ nhớ, bảng atexit bị sửa), Hide My Applist (bàn phím mặc định bị ẩn) và thẻ TEE (kiểm tra bên cấp chứng chỉ attestation), không nhắm thứ Cam có
 - Rule ẩn root v36: theo Duck Detector tới bản nightly 2/12 (549f5dee). Các phép dò mới của bản 2/12 nhắm Zygisk (nhãn SELinux và rule do module Zygisk thêm, dấu vết trong linker) và thẻ TEE/Strongbox, không nhắm thứ Cam có
 - Rule ẩn root v35: theo Duck Detector tới bản nightly 1/12 (36a2174d). Đã quét trên Y700 bằng chính bản Duck này: các phép dò root mới (đo thời gian faccessat/fchownat và statx, các phép thử selinuxfs, mount của App Zygote) đều không bắt được Cam. Trang Kiểm tra ẩn root liệt kê thêm những phép đo của Duck mà app chưa tự chạy

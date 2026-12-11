@@ -10,6 +10,29 @@ use log::{error, info, warn};
 use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
+fn request_fastbootd_reboot() -> bool {
+    // Android init uses bootloader fastboot when dynamic partitions are disabled
+    if !matches!(
+        utils::getprop("ro.boot.dynamic_partitions").as_deref(),
+        Some("1" | "y" | "yes" | "on" | "true")
+    ) {
+        info!("fastbootd rescue skipped: dynamic partitions are not enabled");
+        return false;
+    }
+
+    // SAFETY: Both C strings are NUL-terminated and valid for this call
+    let ret = unsafe {
+        libc::__system_property_set(c"sys.powerctl".as_ptr(), c"reboot,fastboot".as_ptr())
+    };
+    if ret != 0 {
+        warn!("failed to request fastbootd reboot ({ret}), continue normal boot");
+        return false;
+    }
+
+    info!("fastbootd rescue requested, rebooting through Android init");
+    true
+}
+
 pub fn on_post_fs_data() -> Result<()> {
     // before the kernel is told post-fs-data and reads the allowlist
     crate::legacy::migrate();
@@ -28,6 +51,10 @@ pub fn on_post_fs_data() -> Result<()> {
     }
 
     supercalls::report_post_fs_data();
+
+    if supercalls::check_kernel_fastbootd() && request_fastbootd_reboot() {
+        return Ok(());
+    }
 
     // like the kernel flag: a (soft) reboot runs the service stage again
     if let Err(e) = std::fs::remove_file(defs::SERVICES_STARTED_PATH)

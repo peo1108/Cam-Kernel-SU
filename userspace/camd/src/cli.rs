@@ -220,7 +220,7 @@ enum BootInfo {
 enum Debug {
     /// Root Shell
     Su {
-        /// switch to gloabl mount namespace
+        /// switch to global mount namespace
         #[arg(short, long, default_value = "false")]
         global_mnt: bool,
     },

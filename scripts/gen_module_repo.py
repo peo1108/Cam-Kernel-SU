@@ -7,7 +7,10 @@ README and releases), the layout modules.kernelsu.org used, so the Manager parse
 unchanged. Release data comes from the GitHub API (source with "repo" + "asset"; set GH_TOKEN
 to avoid the anonymous rate limit) or, for a module hosted outside GitHub, from the
 module's own update.json (source with "updateJson": the same file KernelSU/Magisk read,
-giving version, zipUrl and changelog; only the latest release is listed). A module whose repo or zip cannot be found, or whose source fails in any other way (host
+giving version, zipUrl and changelog; only the latest release is listed), or for a module
+released on gitlab.com from the GitLab API (source with "gitlab": "<group>/<project>" +
+"asset", matched against the release links; used when the module's update.json lags or
+names another build, as AlwaysStrong's -inject one does). A module whose repo or zip cannot be found, or whose source fails in any other way (host
 down, rate limit, bad JSON), is left out with a warning; exits 1 only when no module is
 left, so one dead repo does not take the whole library down.
 
@@ -30,9 +33,10 @@ import zipfile
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 API = "https://api.github.com"
+GITLAB = "https://gitlab.com/api/v4"
 # Same rule camd applies to module.prop ids: a mismatch would never match the installed module.
 MODULE_ID = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]+$")
 MAX_RELEASES = 3
@@ -232,6 +236,83 @@ def build_update_json(source: dict) -> tuple[dict, dict] | None:
     return entry, detail
 
 
+def build_gitlab(source: dict, known_codes: dict) -> tuple[dict, dict] | None:
+    """A module whose releases are on gitlab.com: release links whose name matches asset."""
+    module_id, project = source["id"], source["gitlab"]
+    base = f"{GITLAB}/projects/{quote(project, safe='')}"
+    body, _ = fetch(base)
+    if body is None:
+        warn(f"{module_id}: GitLab project {project} not found")
+        return None
+    info = json.loads(body)
+    body, _ = fetch(f"{base}/releases?per_page=30&include_html_description=true")
+    asset = re.compile(source["asset"])
+    releases = []
+    for release in json.loads(body) if body else []:
+        if release.get("upcoming_release"):
+            continue
+        links = [link for link in release["assets"]["links"] if asset.search(link["name"])]
+        if not links:
+            continue
+        published = release.get("released_at") or release["created_at"]
+        assets = []
+        for link in links:
+            url = link.get("direct_asset_url") or link["url"]
+            _, headers = fetch(url, "HEAD")
+            assets.append({
+                "name": link["name"],
+                "downloadUrl": url,
+                "size": int((headers or {}).get("Content-Length") or 0),
+                "downloadCount": 0,
+            })
+        releases.append({
+            "name": release.get("name") or release["tag_name"],
+            "tagName": release["tag_name"],
+            "publishedAt": published,
+            "descriptionHTML": release.get("description_html") or "",
+            "releaseAssets": assets,
+        })
+        if len(releases) == MAX_RELEASES:
+            break
+    if not releases:
+        warn(f"{module_id}: no release of {project} has an asset matching {source['asset']}")
+        return None
+
+    latest = releases[0]
+    zip_asset = latest["releaseAssets"][0]
+    code = known_codes.get(zip_asset["downloadUrl"])
+    if code is None:
+        code = zip_version_code(module_id, zip_asset["downloadUrl"], zip_asset["size"])
+    home = info["web_url"]
+    entry = {
+        "moduleId": module_id,
+        "moduleName": source["name"],
+        "url": home,
+        "authors": source["authors"],
+        "summary": source["summary"],
+        "metamodule": bool(source.get("metamodule", False)),
+        "stargazerCount": info.get("star_count", 0),
+        "updatedAt": latest["publishedAt"],
+        "createdAt": info.get("created_at") or latest["publishedAt"],
+        "latestRelease": {
+            "name": latest["name"],
+            "time": latest["publishedAt"],
+            "downloadUrl": zip_asset["downloadUrl"],
+        },
+    }
+    if code is not None:
+        entry["latestRelease"]["versionCode"] = code
+    detail = dict(entry)
+    detail.update({
+        "homepageUrl": home,
+        "sourceUrl": home,
+        "readmeHTML": f'<p>{html.escape(source["summary"])}</p>'
+                      f'<p><a href="{html.escape(home)}">{html.escape(home)}</a></p>',
+        "releases": releases,
+    })
+    return entry, detail
+
+
 def build(source: dict, known_codes: dict) -> tuple[dict, dict] | None:
     module_id = source["id"]
     if not MODULE_ID.match(module_id):
@@ -239,6 +320,8 @@ def build(source: dict, known_codes: dict) -> tuple[dict, dict] | None:
         return None
     if "updateJson" in source:
         return build_update_json(source)
+    if "gitlab" in source:
+        return build_gitlab(source, known_codes)
     repo = source["repo"]
     info = get(f"/repos/{repo}")
     if not info:

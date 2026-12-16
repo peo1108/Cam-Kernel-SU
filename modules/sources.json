@@ -70,11 +70,11 @@
     },
     {
       "id": "tricky_store",
-      "name": "AlwaysStrong",
+      "name": "AlwaysStrong [Inject]",
       "authors": [{"name": "Evokerr", "link": "https://gitlab.com/Evokerr"}, {"name": "JingMatrix", "link": "https://github.com/JingMatrix"}, {"name": "Enginex0", "link": "https://github.com/Enginex0"}, {"name": "osm0sis", "link": "https://github.com/osm0sis"}, {"name": "KOWX712", "link": "https://github.com/KOWX712"}],
-      "summary": "STRONG Play Integrity in one module: TEESimulator-RS plus Play Integrity Fork. Tap Action to fetch a keybox and a Pixel fingerprint. Disables Play Integrity Fork, Tricky Store and other TEE modules. Needs Zygisk.",
-      "updateJson": "https://gitlab.com/Evokerr/AlwaysStrong/-/raw/main/update.json",
-      "homepage": "https://gitlab.com/Evokerr/AlwaysStrong"
+      "summary": "STRONG Play Integrity in one module, inject build: TEESimulator-RS plus PlayIntegrityFix inject-s for the fingerprint spoof. Tap Action to fetch a keybox and a Pixel fingerprint. Disables Play Integrity Fork, Tricky Store and other TEE modules. Needs Zygisk.",
+      "gitlab": "Evokerr/AlwaysStrong",
+      "asset": "-inject\\.zip$"
     },
     {
       "id": "bindhosts",

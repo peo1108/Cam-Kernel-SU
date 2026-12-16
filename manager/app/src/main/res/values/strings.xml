@@ -50,6 +50,10 @@
     <string name="module_repos_sort_stars">Stars</string>
     <string name="module_repos_source_code">Source code</string>
     <string name="module_repos_fetch_failed">Could not load the module library: %1$s</string>
+    <string name="module_repos_empty">The module library has no module yet</string>
+    <string name="module_repos_detail_failed">Could not load this module\'s details</string>
+    <string name="module_repos_no_readme">This module has no README</string>
+    <string name="module_repos_no_releases">No release to download</string>
     <string name="confirm">Confirm</string>
     <string name="uninstall">Uninstall</string>
     <string name="module_install">Install</string>

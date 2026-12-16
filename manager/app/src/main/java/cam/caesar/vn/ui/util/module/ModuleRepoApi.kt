@@ -1,7 +1,6 @@
 package cam.caesar.vn.ui.util.module
 
 import cam.caesar.vn.camApp
-import cam.caesar.vn.ui.util.isNetworkAvailable
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -48,8 +47,9 @@ fun stripTicks(s: String): String {
     return if (t.startsWith("`") && t.endsWith("`") && t.length >= 2) t.substring(1, t.length - 1) else t
 }
 
+// Neither fetch checks isNetworkAvailable first: it says no on networks where the feed loads
+// (VPN, validation pending), so the request itself decides; a failure is null.
 fun fetchReleaseDescriptionHtml(moduleId: String, latestTag: String): String? {
-    if (!isNetworkAvailable(camApp)) return null
     val url = "$MODULE_REPO_URL/module/$moduleId.json"
     return runCatching {
         camApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->
@@ -77,7 +77,6 @@ fun fetchReleaseDescriptionHtml(moduleId: String, latestTag: String): String? {
 
 
 fun fetchModuleDetail(moduleId: String): ModuleDetail? {
-    if (!isNetworkAvailable(camApp)) return null
     val url = "$MODULE_REPO_URL/module/$moduleId.json"
     return runCatching {
         camApp.okhttpClient.newCall(Request.Builder().url(url).build()).execute().use { resp ->

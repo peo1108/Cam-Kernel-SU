@@ -137,8 +137,13 @@ class ModuleRepoViewModel(
 
             withContext(Dispatchers.Main) {
                 result.onSuccess { modules ->
-                    val order = _uiState.value.sortOrder
-                    val sorted = withContext(Dispatchers.Default) { sortModules(modules, order) }
+                    // sort again if the order changed while sorting (setSortOrder runs on Main too)
+                    var order = _uiState.value.sortOrder
+                    var sorted = withContext(Dispatchers.Default) { sortModules(modules, order) }
+                    while (_uiState.value.sortOrder != order) {
+                        order = _uiState.value.sortOrder
+                        sorted = withContext(Dispatchers.Default) { sortModules(modules, order) }
+                    }
                     _uiState.update {
                         it.copy(
                             modules = sorted,
@@ -146,7 +151,7 @@ class ModuleRepoViewModel(
                         )
                     }
                     refreshSearchResults()
-                    _uiState.update { it.copy(isRefreshing = false) }
+                    _uiState.update { it.copy(isRefreshing = false, loaded = true) }
                 }.onFailure { e ->
                     Log.e(TAG, "fetch modules failed", e)
                     // Only blame the network when it is down: a dead library is not the user's connection
@@ -159,6 +164,7 @@ class ModuleRepoViewModel(
                     _uiState.update {
                         it.copy(
                             isRefreshing = false,
+                            loaded = true,
                             error = e,
                             offline = !isNetworkAvailable(camApp)
                         )
@@ -171,16 +177,19 @@ class ModuleRepoViewModel(
     fun setSortOrder(order: RepoSort) {
         if (_uiState.value.sortOrder == order) return
         settingsRepo.moduleRepoSortOrder = order.ordinal
+        // The order is set at once, so a refresh finishing meanwhile sorts by it; the sorted lists
+        // are kept only if nothing replaced them while sorting (a refresh, a new search).
+        _uiState.update { it.copy(sortOrder = order) }
         viewModelScope.launch {
             val state = _uiState.value
             val (sortedModules, sortedSearch) = withContext(Dispatchers.Default) {
                 sortModules(state.modules, order) to sortModules(state.searchResults, order)
             }
             _uiState.update {
+                if (it.sortOrder != order) return@update it
                 it.copy(
-                    sortOrder = order,
-                    modules = sortedModules,
-                    searchResults = sortedSearch,
+                    modules = if (it.modules === state.modules) sortedModules else it.modules,
+                    searchResults = if (it.searchResults === state.searchResults) sortedSearch else it.searchResults,
                 )
             }
         }

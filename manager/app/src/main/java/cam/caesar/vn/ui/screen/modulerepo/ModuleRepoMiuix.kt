@@ -368,10 +368,19 @@ fun ModuleRepoScreenMiuix(
         },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        val isLoading = state.modules.isEmpty()
+        // Loading only until a fetch has finished: a failed or empty fetch used to leave the
+        // skeleton up for good (Retry showed only when the system said offline).
+        val isLoading = state.modules.isEmpty() && (state.isRefreshing || !state.loaded)
         val hadDataOnEntry = remember { state.modules.isNotEmpty() }
         val contentReady = hadDataOnEntry || rememberContentReady()
-        val offline = state.offline
+        val emptyMessage = when {
+            state.error == null -> stringResource(R.string.module_repos_empty)
+            state.offline -> stringResource(R.string.network_offline)
+            else -> stringResource(
+                R.string.module_repos_fetch_failed,
+                state.error.message ?: state.error.javaClass.simpleName,
+            )
+        }
 
         searchStatus.SearchBox {
             val pullToRefreshState = rememberPullToRefreshState()
@@ -403,32 +412,27 @@ fun ModuleRepoScreenMiuix(
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (!contentReady || isLoading) {
-                        Box(
+                        Box(Modifier.fillMaxSize())
+                    } else if (state.modules.isEmpty()) {
+                        // a list, so pulling down refreshes here too
+                        LazyColumn(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .padding(
-                                    top = innerPadding.calculateTopPadding(),
-                                    start = innerPadding.calculateStartPadding(layoutDirection),
-                                    end = innerPadding.calculateEndPadding(layoutDirection),
-                                ),
-                            contentAlignment = Alignment.Center
+                                .fillMaxHeight()
+                                .overScrollVertical()
+                                .nestedScroll(scrollBehavior.nestedScrollConnection),
+                            contentPadding = PaddingValues(
+                                top = innerPadding.calculateTopPadding(),
+                                start = innerPadding.calculateStartPadding(layoutDirection),
+                                end = innerPadding.calculateEndPadding(layoutDirection),
+                            ),
+                            overscrollEffect = null,
                         ) {
-                            if (offline) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = stringResource(R.string.network_offline),
-                                        color = colorScheme.onSurfaceVariantSummary,
-                                        fontSize = 16.sp
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    TextButton(
-                                        modifier = Modifier
-                                            .padding(horizontal = 24.dp)
-                                            .fillMaxWidth(),
-                                        text = stringResource(R.string.network_retry),
-                                        onClick = actions.onRefresh,
-                                    )
-                                }
+                            item {
+                                RepoMessage(
+                                    text = emptyMessage,
+                                    onRetry = actions.onRefresh,
+                                    modifier = Modifier.fillParentMaxSize(),
+                                )
                             }
                         }
                     } else {
@@ -470,7 +474,7 @@ fun ModuleRepoScreenMiuix(
                         }
                     }
                     SkeletonOverlay(
-                        visible = rememberSkeletonShown(loading = isLoading) && contentReady && !offline,
+                        visible = rememberSkeletonShown(loading = isLoading) && contentReady,
                         kind = SkeletonKind.RepoModule,
                         contentPadding = PaddingValues(
                             top = innerPadding.calculateTopPadding() + 6.dp,
@@ -484,15 +488,43 @@ fun ModuleRepoScreenMiuix(
     }
 }
 
+/** A centered line of text, with a Retry button under it when [onRetry] is given. */
+@Composable
+private fun RepoMessage(text: String, onRetry: (() -> Unit)?, modifier: Modifier = Modifier) {
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                text = text,
+                color = colorScheme.onSurfaceVariantSummary,
+                fontSize = 16.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            if (onRetry != null) {
+                Spacer(Modifier.height(12.dp))
+                TextButton(
+                    modifier = Modifier
+                        .padding(horizontal = 24.dp)
+                        .fillMaxWidth(),
+                    text = stringResource(R.string.network_retry),
+                    onClick = onRetry,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ReadmePage(
     readmeHtml: String?,
     readmeLoaded: Boolean,
-    innerPadding: PaddingValues, scrollBehavior: ScrollBehavior, backdrop: LayerBackdrop?
+    loadFailed: Boolean,
+    onRetry: () -> Unit,
+    innerPadding: PaddingValues, scrollBehavior: ScrollBehavior,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val isReady = rememberContentReady()
-    Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+    Box {
         LazyColumn(
             modifier = Modifier
                 .fillMaxHeight()
@@ -508,7 +540,20 @@ private fun ReadmePage(
             overscrollEffect = null,
         ) {
             item {
-                if (readmeLoaded && readmeHtml != null) {
+                if (loadFailed) {
+                    RepoMessage(
+                        text = stringResource(R.string.module_repos_detail_failed),
+                        onRetry = onRetry,
+                        modifier = Modifier.fillParentMaxSize(),
+                    )
+                } else if (readmeLoaded && readmeHtml.isNullOrBlank()) {
+                    // say so rather than render an empty page behind a spinner
+                    RepoMessage(
+                        text = stringResource(R.string.module_repos_no_readme),
+                        onRetry = null,
+                        modifier = Modifier.fillParentMaxSize(),
+                    )
+                } else if (readmeLoaded && readmeHtml != null) {
                     var loaded by remember(readmeHtml) { mutableStateOf(false) }
                     val alpha by animateFloatAsState(
                         targetValue = if (loaded) 1f else 0f,
@@ -560,9 +605,11 @@ private fun ReadmePage(
 @Composable
 fun ReleasesPage(
     detailReleases: List<ReleaseArg>,
+    loaded: Boolean,
+    loadFailed: Boolean,
+    onRetry: () -> Unit,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
-    backdrop: LayerBackdrop?,
     actionIconTint: Color,
     secondaryContainer: Color,
     confirmTitle: String,
@@ -573,7 +620,7 @@ fun ReleasesPage(
     setPendingDownload: ((() -> Unit)) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+    Box {
         LazyColumn(
             modifier = Modifier
                 .fillMaxHeight()
@@ -588,7 +635,27 @@ fun ReleasesPage(
             ),
             overscrollEffect = null,
         ) {
-            if (detailReleases.isNotEmpty()) {
+            if (detailReleases.isEmpty()) {
+                item {
+                    when {
+                        loadFailed -> RepoMessage(
+                            text = stringResource(R.string.module_repos_detail_failed),
+                            onRetry = onRetry,
+                            modifier = Modifier.fillParentMaxSize(),
+                        )
+
+                        loaded -> RepoMessage(
+                            text = stringResource(R.string.module_repos_no_releases),
+                            onRetry = null,
+                            modifier = Modifier.fillParentMaxSize(),
+                        )
+
+                        else -> Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            InfiniteProgressIndicator()
+                        }
+                    }
+                }
+            } else {
                 item {
                     Spacer(Modifier.height(6.dp))
                 }
@@ -845,14 +912,13 @@ fun InfoPage(
     module: RepoModuleArg,
     innerPadding: PaddingValues,
     scrollBehavior: ScrollBehavior,
-    backdrop: LayerBackdrop?,
     actionIconTint: Color,
     secondaryContainer: Color,
     uriHandler: UriHandler,
     sourceUrl: String,
 ) {
     val layoutDirection = LocalLayoutDirection.current
-    Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
+    Box {
         LazyColumn(
             modifier = Modifier
                 .fillMaxHeight()
@@ -1053,6 +1119,10 @@ fun ModuleRepoDetailScreenMiuix(
         contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout).only(WindowInsetsSides.Horizontal),
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
+        // One layer around the whole pager, as CamActivity does: with every page recording into
+        // the same backdrop, the screen showed whichever page drew last (Releases showed Info or
+        // README's spinner)
+        Box(modifier = if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -1069,16 +1139,19 @@ fun ModuleRepoDetailScreenMiuix(
                 0 -> ReadmePage(
                     readmeHtml = state.readmeHtml,
                     readmeLoaded = state.readmeLoaded,
+                    loadFailed = state.loadFailed,
+                    onRetry = actions.onRetry,
                     innerPadding = innerPadding,
                     scrollBehavior = scrollBehavior,
-                    backdrop = backdrop
                 )
 
                 1 -> ReleasesPage(
                     detailReleases = state.detailReleases,
+                    loaded = state.readmeLoaded,
+                    loadFailed = state.loadFailed,
+                    onRetry = actions.onRetry,
                     innerPadding = innerPadding,
                     scrollBehavior = scrollBehavior,
-                    backdrop = backdrop,
                     actionIconTint = actionIconTint,
                     secondaryContainer = secondaryContainer,
                     confirmTitle = confirmTitle,
@@ -1098,7 +1171,6 @@ fun ModuleRepoDetailScreenMiuix(
                         module = module,
                         innerPadding = innerPadding,
                         scrollBehavior = scrollBehavior,
-                        backdrop = backdrop,
                         actionIconTint = actionIconTint,
                         secondaryContainer = secondaryContainer,
                         uriHandler = uriHandler,
@@ -1106,6 +1178,7 @@ fun ModuleRepoDetailScreenMiuix(
                     )
                 }
             }
+        }
         }
     }
 }

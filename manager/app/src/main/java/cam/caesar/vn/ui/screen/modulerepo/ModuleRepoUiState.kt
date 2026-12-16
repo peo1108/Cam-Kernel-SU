@@ -13,6 +13,8 @@ enum class RepoSort {
 
 data class ModuleRepoUiState(
     val isRefreshing: Boolean = false,
+    /** a fetch has finished, with or without modules: an empty list after it is not "loading" */
+    val loaded: Boolean = false,
     val sortOrder: RepoSort = RepoSort.UPDATED,
     val offline: Boolean = false,
     val modules: List<RepoModule> = emptyList(),
@@ -37,6 +39,8 @@ data class ModuleRepoDetailUiState(
     val module: RepoModuleArg,
     val readmeHtml: String?,
     val readmeLoaded: Boolean,
+    /** the detail could not be fetched: README and Releases show an error with Retry */
+    val loadFailed: Boolean,
     val detailReleases: List<ReleaseArg>,
     val webUrl: String,
     val sourceUrl: String,
@@ -48,4 +52,5 @@ data class ModuleRepoDetailActions(
     val onOpenWebUrl: () -> Unit,
     val onOpenUrl: (String) -> Unit,
     val onInstallModule: (android.net.Uri) -> Unit,
+    val onRetry: () -> Unit,
 )

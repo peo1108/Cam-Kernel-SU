@@ -207,6 +207,10 @@
     <string name="module_repos_sort_stars">Yêu thích</string>
     <string name="module_repos_source_code">Mã nguồn</string>
     <string name="module_repos_fetch_failed">Không tải được thư viện module: %1$s</string>
+    <string name="module_repos_empty">Thư viện module chưa có module nào</string>
+    <string name="module_repos_detail_failed">Không tải được thông tin module này</string>
+    <string name="module_repos_no_readme">Module này không có README</string>
+    <string name="module_repos_no_releases">Không có bản phát hành nào để tải</string>
     <string name="home_gki_warning">Bắt đầu từ v3.0.0, chế độ GKI sẽ chỉ được sử dụng trong môi trường thử nghiệm. Chúng tôi không khuyến nghị sử dụng chế độ này và các file image sẽ không còn được cung cấp nữa.</string>
     <string name="network_offline">Không có kết nối Internet!</string>
     <string name="network_retry">Thử lại</string>

@@ -18,8 +18,9 @@ data class ModuleUpdateInfo(
 /**
  * A newer release of an installed module in Cam's module library, offered the same way as an
  * updateJson update. Disabled modules and modules with a change pending (update, removal) get
- * none, as with updateJson. The library lists a versionCode only for some modules; for the rest
- * the version names are compared ([compareVersionNames]).
+ * none, as with updateJson. scripts/gen_module_repo.py lists the versionCode (from update.json or
+ * the release zip's module.prop); only when it could not read one are the version names compared
+ * ([compareVersionNames]).
  */
 fun libraryUpdate(module: Module, library: List<RepoModule>): ModuleUpdateInfo? {
     if (module.remove || module.update || !module.enabled) return null

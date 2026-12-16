@@ -30,15 +30,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the library
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 scripts/gen_module_repo.py out
-      - name: Publish to the module-repo branch
+      - name: Fetch the published library
         run: |
           set -euo pipefail
           if git fetch --depth=1 origin module-repo 2>/dev/null; then
             mkdir old && git archive FETCH_HEAD | tar -x -C old
+          fi
+      - name: Build the library
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # versionCodes already read from release zips, so each zip is downloaded once
+          MODULE_REPO_PREVIOUS: old/modules.json
+        run: python3 scripts/gen_module_repo.py out
+      - name: Publish to the module-repo branch
+        run: |
+          set -euo pipefail
+          if [ -d old ]; then
             if diff -r old out >/dev/null; then
               echo "library unchanged"
               exit 0

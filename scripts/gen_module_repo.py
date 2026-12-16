@@ -7,17 +7,26 @@ README and releases), the layout modules.kernelsu.org used, so the Manager parse
 unchanged. Release data comes from the GitHub API (source with "repo" + "asset"; set GH_TOKEN
 to avoid the anonymous rate limit) or, for a module hosted outside GitHub, from the
 module's own update.json (source with "updateJson": the same file KernelSU/Magisk read,
-giving version, zipUrl and changelog; only the latest release is listed). A module whose repo or zip cannot be found is left out with a warning; exits 1
-only when no module is left, so one dead repo does not take the whole library down.
+giving version, zipUrl and changelog; only the latest release is listed). A module whose repo or zip cannot be found, or whose source fails in any other way (host
+down, rate limit, bad JSON), is left out with a warning; exits 1 only when no module is
+left, so one dead repo does not take the whole library down.
+
+latestRelease carries the module's versionCode, which the Manager compares with the installed
+module's to offer an update (version names alone miss a rebuild and misorder some names):
+from update.json, or for a GitHub release from module.prop in its zip. The zip is read once
+per release: set MODULE_REPO_PREVIOUS to the last modules.json to reuse the code it lists for
+the same download URL.
 """
 
 import html
+import io
 import json
 import os
 import re
 import sys
 import urllib.error
 import urllib.request
+import zipfile
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -27,6 +36,8 @@ API = "https://api.github.com"
 # Same rule camd applies to module.prop ids: a mismatch would never match the installed module.
 MODULE_ID = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]+$")
 MAX_RELEASES = 3
+# a module zip is a few MB; do not pull anything much bigger just to read module.prop
+MAX_ZIP = 64 << 20
 
 
 def warn(message: str) -> None:
@@ -103,6 +114,60 @@ def changelog_html(markdown: str) -> str:
     return "".join(blocks)
 
 
+def version_code(value) -> int | None:
+    """A positive versionCode, or None (the Manager then compares version names)."""
+    try:
+        code = int(str(value).strip())
+    except (TypeError, ValueError):
+        return None
+    return code if code > 0 else None
+
+
+def previous_codes() -> dict:
+    """downloadUrl -> versionCode from the last published modules.json, if given."""
+    path = os.environ.get("MODULE_REPO_PREVIOUS")
+    if not path or not Path(path).is_file():
+        return {}
+    try:
+        entries = json.loads(Path(path).read_text(encoding="utf-8"))
+        return {
+            e["latestRelease"]["downloadUrl"]: e["latestRelease"]["versionCode"]
+            for e in entries
+            if version_code(e.get("latestRelease", {}).get("versionCode")) is not None
+        }
+    except (ValueError, KeyError, TypeError, AttributeError):
+        warn(f"{path}: not a modules.json, reading every zip")
+        return {}
+
+
+def zip_version_code(module_id: str, url: str, size: int) -> int | None:
+    """versionCode from module.prop in a release zip; None (with a warning) when unreadable."""
+    if size > MAX_ZIP:
+        warn(f"{module_id}: {url} is {size} bytes, not read for its versionCode")
+        return None
+    body, _ = fetch(url)
+    if body is None:
+        warn(f"{module_id}: {url} not found, no versionCode")
+        return None
+    try:
+        with zipfile.ZipFile(io.BytesIO(body)) as archive:
+            text = archive.read("module.prop").decode("utf-8", "replace")
+    except (zipfile.BadZipFile, KeyError):
+        warn(f"{module_id}: {url} has no module.prop, no versionCode")
+        return None
+    prop = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            prop[key.strip()] = value.strip()
+    if prop.get("id") != module_id:
+        warn(f"{module_id}: module.prop in {url} says id={prop.get('id')}")
+    code = version_code(prop.get("versionCode"))
+    if code is None:
+        warn(f"{module_id}: module.prop in {url} has no usable versionCode")
+    return code
+
+
 def iso(headers) -> str:
     stamp = headers.get("Last-Modified") if headers else None
     when = parsedate_to_datetime(stamp) if stamp else datetime.now(timezone.utc)
@@ -152,6 +217,9 @@ def build_update_json(source: dict) -> tuple[dict, dict] | None:
         "createdAt": source.get("createdAt") or published,
         "latestRelease": {"name": release["name"], "time": published, "downloadUrl": zip_url},
     }
+    code = version_code(update.get("versionCode"))
+    if code is not None:
+        entry["latestRelease"]["versionCode"] = code
     detail = dict(entry)
     detail.update({
         "homepageUrl": home,
@@ -163,7 +231,7 @@ def build_update_json(source: dict) -> tuple[dict, dict] | None:
     return entry, detail
 
 
-def build(source: dict) -> tuple[dict, dict] | None:
+def build(source: dict, known_codes: dict) -> tuple[dict, dict] | None:
     module_id = source["id"]
     if not MODULE_ID.match(module_id):
         warn(f"{module_id}: not a valid module id")
@@ -203,6 +271,10 @@ def build(source: dict) -> tuple[dict, dict] | None:
         return None
 
     latest = releases[0]
+    zip_asset = latest["releaseAssets"][0]
+    code = known_codes.get(zip_asset["downloadUrl"])
+    if code is None:
+        code = zip_version_code(module_id, zip_asset["downloadUrl"], zip_asset["size"])
     entry = {
         "moduleId": module_id,
         "moduleName": source["name"],
@@ -216,9 +288,11 @@ def build(source: dict) -> tuple[dict, dict] | None:
         "latestRelease": {
             "name": latest["name"],
             "time": latest["publishedAt"],
-            "downloadUrl": latest["releaseAssets"][0]["downloadUrl"],
+            "downloadUrl": zip_asset["downloadUrl"],
         },
     }
+    if code is not None:
+        entry["latestRelease"]["versionCode"] = code
     detail = dict(entry)
     detail.update({
         "homepageUrl": info.get("homepage") or "",
@@ -249,9 +323,16 @@ def main() -> int:
         print("duplicate module id in sources", file=sys.stderr)
         return 1
 
+    known_codes = previous_codes()
     entries = []
     for source in sources:
-        built = build(source)
+        try:
+            built = build(source, known_codes)
+        except (OSError, ValueError, KeyError, TypeError, re.error) as e:
+            # OSError covers URLError/HTTPError (rate limit, 5xx) and timeouts; ValueError
+            # covers bad JSON and UnicodeDecodeError. One broken source must not end the run.
+            warn(f"{source.get('id', '?')}: {type(e).__name__}: {e}")
+            continue
         if built is None:
             continue
         entry, detail = built

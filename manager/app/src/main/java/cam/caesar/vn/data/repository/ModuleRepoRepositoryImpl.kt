@@ -7,7 +7,6 @@ import cam.caesar.vn.data.model.ReleaseAsset
 import cam.caesar.vn.data.model.RepoModule
 import cam.caesar.vn.camApp
 import cam.caesar.vn.ui.util.module.MODULE_REPO_URL
-import cam.caesar.vn.ui.util.isNetworkAvailable
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
@@ -19,11 +18,10 @@ class ModuleRepoRepositoryImpl : ModuleRepoRepository {
     }
 
     override suspend fun fetchModules(): Result<List<RepoModule>> = withContext(Dispatchers.IO) {
+        // Always try the request: isNetworkAvailable wants a VALIDATED Wi-Fi/cellular/Ethernet
+        // network and says no on a VPN, a captive check that failed or a slow validation, while
+        // the feed loads fine. The caller only uses it to word the error.
         runCatching {
-            if (!isNetworkAvailable(camApp)) {
-                throw Exception("Network unavailable")
-            }
-
             val request = Request.Builder().url(MODULES_URL).build()
             camApp.okhttpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {

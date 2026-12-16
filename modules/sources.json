@@ -20,6 +20,15 @@
       "metamodule": true
     },
     {
+      "id": "nomount",
+      "name": "NoMount",
+      "authors": [{"name": "maxsteeel", "link": "https://github.com/maxsteeel"}],
+      "summary": "Metamodule that shows module files by VFS path redirection instead of mounts, so nothing appears in /proc/mounts. Loads its own kernel module (GKI 5.10+). Use it instead of Magic Mount-rs or Hybrid Mount, not with them.",
+      "repo": "maxsteeel/nomount",
+      "asset": "^NoMount-.*-release-.*\\.zip$",
+      "metamodule": true
+    },
+    {
       "id": "zygisksu",
       "name": "Zygisk Next",
       "authors": [{"name": "5ec1cff", "link": "https://github.com/5ec1cff"}, {"name": "Nullptr", "link": "https://github.com/LSPosed"}, {"name": "aviraxp", "link": "https://github.com/aviraxp"}],
@@ -44,12 +53,28 @@
       "asset": "-Release\\.zip$"
     },
     {
+      "id": "hma_oss_zygisk",
+      "name": "HMA-OSS Zygisk",
+      "authors": [{"name": "frknkrc44", "link": "https://github.com/frknkrc44"}],
+      "summary": "Hides your app list, settings, package installers and more from the apps you pick. Fork of Hide My Applist that runs on Zygisk, no LSPosed needed; installs its manager app. Needs Zygisk.",
+      "repo": "frknkrc44/HMA-OSS",
+      "asset": "^HMA-OSS-ZYGISK-.*-release\\.zip$"
+    },
+    {
       "id": "playintegrityfix",
       "name": "Play Integrity Fork",
       "authors": [{"name": "osm0sis", "link": "https://github.com/osm0sis"}, {"name": "chiteroman", "link": "https://github.com/chiteroman"}],
       "summary": "Fixes Play Integrity verdicts below Android 13 and Google Wallet/RCS on Android 7+. Needs Zygisk.",
       "repo": "osm0sis/PlayIntegrityFork",
       "asset": "^PlayIntegrityFork-.*\\.zip$"
+    },
+    {
+      "id": "tricky_store",
+      "name": "AlwaysStrong",
+      "authors": [{"name": "Evokerr", "link": "https://gitlab.com/Evokerr"}, {"name": "JingMatrix", "link": "https://github.com/JingMatrix"}, {"name": "Enginex0", "link": "https://github.com/Enginex0"}, {"name": "osm0sis", "link": "https://github.com/osm0sis"}, {"name": "KOWX712", "link": "https://github.com/KOWX712"}],
+      "summary": "STRONG Play Integrity in one module: TEESimulator-RS plus Play Integrity Fork. Tap Action to fetch a keybox and a Pixel fingerprint. Disables Play Integrity Fork, Tricky Store and other TEE modules. Needs Zygisk.",
+      "updateJson": "https://gitlab.com/Evokerr/AlwaysStrong/-/raw/main/update.json",
+      "homepage": "https://gitlab.com/Evokerr/AlwaysStrong"
     },
     {
       "id": "bindhosts",

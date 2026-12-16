@@ -193,9 +193,10 @@ def build_update_json(source: dict) -> tuple[dict, dict] | None:
     notes = fetch(update["changelog"])[0] if update.get("changelog") else None
     published = iso(zip_headers)
     home = source.get("homepage") or "{0.scheme}://{0.netloc}/".format(urlsplit(url))
+    tag = version if version[:1] in ("v", "V") else f"v{version}"
     release = {
-        "name": f"v{version}",
-        "tagName": f"v{version}",
+        "name": tag,
+        "tagName": tag,
         "publishedAt": published,
         "descriptionHTML": changelog_html(notes.decode("utf-8")) if notes else "",
         "releaseAssets": [{

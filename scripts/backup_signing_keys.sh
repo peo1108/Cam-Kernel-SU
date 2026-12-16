@@ -36,7 +36,7 @@ missing=0
 for f in "${files[@]}"; do
     if [ -e "$home/$f" ]; then
         mkdir -p "$stage/cam-signing-keys/$(dirname "$f")"
-        cp -r "$home/$f" "$stage/cam-signing-keys/$f"
+        cp -R "$home/$f" "$stage/cam-signing-keys/$f"
     else
         echo "missing: ~/$f" >&2
         missing=1

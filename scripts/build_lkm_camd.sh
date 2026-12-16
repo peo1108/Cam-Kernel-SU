@@ -83,5 +83,5 @@ CAMD="$WORK/target/aarch64-linux-android/release/camd"
 
 cp "$CAMD" "$SRC/manager/app/src/main/jniLibs/arm64-v8a/libcamd.so"
 cp "$WORK/userspace/camd/bin/aarch64/"*_camsu.ko "$SRC/userspace/camd/bin/aarch64/"
-echo "== camd $(strings "$CAMD" | grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]* \(uapi: [0-9]+\)')"
+echo "== camd $(grep -m1 -oE '[0-9]+\.[0-9]+\.[0-9]+[^ ]* \(uapi: [0-9]+\)' < <(strings "$CAMD"))"
 echo "== copied libcamd.so and camsu.ko back; now build the Manager from the same commit"

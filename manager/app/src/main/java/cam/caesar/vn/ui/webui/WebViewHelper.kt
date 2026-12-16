@@ -23,7 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import cam.caesar.vn.R
-import cam.caesar.vn.data.model.AppInfo
+import cam.caesar.vn.data.model.InstalledPackage
 import cam.caesar.vn.data.repository.ModuleRepositoryImpl
 import cam.caesar.vn.ui.util.AppIconCache
 import cam.caesar.vn.ui.util.createRootShell
@@ -45,8 +45,8 @@ private fun loadDownloadJs(context: Context): String {
         .replace("__WEBUI_HOST__", WEB_DOMAIN)
 }
 
-internal fun webUIApps(): List<AppInfo> = runBlocking {
-    SuperUserViewModel.loadApps(useCache = true).getOrNull()?.first.orEmpty()
+internal fun webUIPackages(): List<InstalledPackage> = runBlocking {
+    SuperUserViewModel.loadApps(useCache = true).getOrNull()?.webUIPackages.orEmpty()
 }
 
 fun Activity.setTaskDescription(label: String) {
@@ -128,9 +128,9 @@ internal suspend fun prepareWebView(
                     if ((url.scheme.equals(KSU_SCHEME, ignoreCase = true) || url.scheme.equals(CAM_SCHEME, ignoreCase = true)) && url.host.equals(ICON_HOST, ignoreCase = true)) {
                         val packageName = url.path?.substring(1)
                         if (!packageName.isNullOrEmpty()) {
-                            val appInfo = webUIApps()
+                            val appInfo = webUIPackages()
                                 .find { it.packageName == packageName }
-                                ?.packageInfo?.applicationInfo
+                                ?.applicationInfo
                             if (appInfo != null) {
                                 val icon = AppIconCache.loadIconSync(activity, appInfo.withMainUserUid(activity), 512)
                                 val stream = ByteArrayOutputStream()

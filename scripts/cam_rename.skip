@@ -14,3 +14,4 @@ manager/app/src/main/java/cam/caesar/vn/ui/webui/WebViewHelper.kt
 manager/app/src/main/java/cam/caesar/vn/ui/viewmodel/TemplateViewModel.kt
 manager/app/src/main/AndroidManifest.xml
 manager/app/src/main/java/cam/caesar/vn/ui/util/module/Shortcut.kt
+kernel/policy/app_profile.c

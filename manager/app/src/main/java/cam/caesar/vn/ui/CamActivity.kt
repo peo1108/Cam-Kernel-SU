@@ -523,17 +523,20 @@ fun MainScreen(
     val enableFloatingBottomBarBlur = LocalEnableFloatingBottomBarBlur.current
     val useNavigationRail = useNavigationRail(enableFloatingBottomBar)
     val navSide = rememberNavSide(legacyRail = useNavigationRail)
-    val pagerState = rememberPagerState(initialPage = initialPage, pageCount = { MainPagerConfig.PAGE_COUNT })
+    val isFullFeatured = Cam.isFullFeatured()
+    // Without kernel features only Home is reachable (no bar): never start on another page
+    val pagerState = rememberPagerState(
+        initialPage = if (isFullFeatured) initialPage else 0,
+        pageCount = { if (isFullFeatured) MainPagerConfig.PAGE_COUNT else 1 },
+    )
     val mainPagerState = rememberMainPagerState(
         pagerState = pagerState,
         pageSwitch = rememberPageSwitch(MainPagerConfig.PAGE_COUNT),
     )
-    val isFullFeatured = Cam.isFullFeatured()
     val pagerMode = PagerInterceptionMode.entries.getOrElse(pagerInterceptionMode) {
         PagerInterceptionMode.Native
     }
     val interceptPagerGestures = pagerMode == PagerInterceptionMode.CrossAxis
-    var userScrollEnabled by remember(isFullFeatured) { mutableStateOf(isFullFeatured) }
 
     val enableNavigationBadge = LocalEnableNavigationBadge.current
     val badgeEnabled = enableNavigationBadge && isFullFeatured
@@ -617,7 +620,7 @@ fun MainScreen(
     LaunchedEffect(wideEnough) { listDetail = wideEnough }
     // The Files tab uses sideways swipes to switch its panels; leave it through the bar. So with
     // a detail beside a list: a sideways drag there must not throw the page to the next tab.
-    val pagerSwipe = userScrollEnabled && settledPage != BottomBarDestination.Files.ordinal &&
+    val pagerSwipe = isFullFeatured && settledPage != BottomBarDestination.Files.ordinal &&
         !(listDetail && SearchablePages.contains(settledPage))
     LaunchedEffect(settledPage) {
         onPageChanged(settledPage)

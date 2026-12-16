@@ -11,6 +11,8 @@ import cam.caesar.vn.ICamRootService
 import cam.caesar.vn.Cam
 import cam.caesar.vn.CamRootClient
 import cam.caesar.vn.data.model.AppInfo
+import cam.caesar.vn.data.model.AppList
+import cam.caesar.vn.data.model.InstalledPackage
 import cam.caesar.vn.data.model.WEBVIEW_ZYGOTE_PROFILE_KEY
 import cam.caesar.vn.data.model.WEBVIEW_ZYGOTE_UID
 import cam.caesar.vn.camApp
@@ -22,7 +24,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
         private const val TAG = "SuperUserRepository"
     }
 
-    override suspend fun getAppList(): Result<Pair<List<AppInfo>, List<Int>>> = withContext(Dispatchers.IO) {
+    override suspend fun getAppList(): Result<AppList> = withContext(Dispatchers.IO) {
         runCatching {
             if (!CamCli.SHELL.isRoot) {
                 return@withContext Result.failure(
@@ -37,20 +39,23 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                 val idsArray = withService { it.userIds }
                 val slice = withService { it.getPackages(0) }
 
-                val packages = slice.list
-                val newApps = packages.filter {
-                    val ai = it.applicationInfo ?: return@filter false
-                    ai.uid != WEBVIEW_ZYGOTE_UID &&
-                            (ai.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
-                }.map {
-                    val appInfo = it.applicationInfo!!
-                    val profile = Cam.getAppProfile(it.packageName, appInfo.uid)
-                    AppInfo(
-                        label = appInfo.loadLabel(pm).toString(),
-                        packageInfo = it,
-                        profile = profile,
+                val webUIPackages = mutableListOf<InstalledPackage>()
+                val suApps = mutableListOf<AppInfo>()
+                for (pkg in slice.list) {
+                    val app = pkg.applicationInfo ?: continue
+                    val hasCode = (app.flags and ApplicationInfo.FLAG_HAS_CODE) != 0
+                    if (!hasCode && app.isResourceOverlay) continue
+
+                    val installed = InstalledPackage(pkg, app, pm)
+                    webUIPackages += installed
+
+                    if (!hasCode || app.uid == WEBVIEW_ZYGOTE_UID) continue
+                    suApps += AppInfo(
+                        label = installed.label,
+                        packageInfo = pkg,
+                        profile = Cam.getAppProfile(pkg.packageName, app.uid),
                     )
-                }.toMutableList()
+                }
 
                 // WebView Zygote is a single system UID, not a per-user package. Reuse the system icon.
                 val systemInfo = ApplicationInfo(pm.getApplicationInfo("android", 0)).apply {
@@ -60,7 +65,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                     packageName = ""
                     applicationInfo = systemInfo
                 }
-                newApps += AppInfo(
+                suApps += AppInfo(
                     label = "WebView Zygote",
                     packageInfo = placeholder,
                     profile = Cam.getAppProfile(WEBVIEW_ZYGOTE_PROFILE_KEY, WEBVIEW_ZYGOTE_UID),
@@ -69,7 +74,7 @@ class SuperUserRepositoryImpl : SuperUserRepository {
                 )
 
                 Log.i(TAG, "load cost: ${SystemClock.elapsedRealtime() - start}")
-                Pair(newApps, idsArray.toList())
+                AppList(webUIPackages, suApps, idsArray.toList())
             }
         }
     }

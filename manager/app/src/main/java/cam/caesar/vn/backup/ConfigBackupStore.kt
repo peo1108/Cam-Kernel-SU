@@ -36,7 +36,7 @@ object ConfigBackupStore {
     private val filesPrefs get() = camApp.getSharedPreferences(Bookmarks.PREFS, Context.MODE_PRIVATE)
 
     suspend fun collect(): ConfigBackup = withContext(Dispatchers.IO) {
-        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().first
+        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().suApps
         val profiles = apps.filter { it.allowSu || it.hasCustomProfile }.mapNotNull { app ->
             val profile = app.profile ?: return@mapNotNull null
             // camd keeps a custom root profile's rules; the kernel's profile does not carry them
@@ -61,7 +61,7 @@ object ConfigBackupStore {
     }
 
     suspend fun plan(backup: ConfigBackup): RestorePlan = withContext(Dispatchers.IO) {
-        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().first
+        val apps = SuperUserRepositoryImpl().getAppList().getOrThrow().suApps
         val installed = apps.associate { (it.profileKey to it.uid / PER_USER_RANGE) to it.uid }
         val modules = installedModules().mapValues { it.value.third }
         RestorePlan.of(backup, installed, modules, Bookmarks.load(filesPrefs))

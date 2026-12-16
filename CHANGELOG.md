@@ -3,8 +3,9 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.7 - 2026-12-01
-- Rule ẩn root v38 theo Duck Detector bản 9/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
+- Rule ẩn root v39 theo Duck Detector bản 16/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
 ### Thay đổi
+- Rule ẩn root v39: theo Duck Detector tới bản 16/12 (c99a1557). Phép dò mới đáng chú ý nhất hỏi SELinux qua socket Netlink xem máy có nhãn của KernelSU hay Magisk không; ẩn SELinux của Cam đã chặn đường này từ trước (Duck 14/12 trên Y700 không nhận ra nhãn nào). Các phép dò mới khác nhắm Sui, LSPosed, Zygisk và hook trong tiến trình app, không nhắm thứ Cam có
 - Rule ẩn root v38: theo Duck Detector tới bản 9/12 (dcb2fb79). Các phép dò mới nhắm Zygisk (thư mục làm việc của NeoZygisk, NyaZygisk, KazeZygisk trong /data/system) và hook trong tiến trình app (kiểm mã của libc, libart, linker trong bộ nhớ), không nhắm thứ Cam có
 - Kernel (theo bản gốc): dấu "tiến trình do Cam xử lý" tách khỏi cờ theo dõi syscall mà các module khác của kernel cũng dùng, nên module bảo mật của hãng (như trên máy OnePlus) không còn làm Cam bỏ sót hay xử lý nhầm tiến trình. Có hiệu lực khi cài lại LKM
 - camd (theo bản gốc): kernel android17-6.18 có hai bản LKM theo đời KMI; khởi động mềm đặt lại bộ đếm cứu hộ của Android

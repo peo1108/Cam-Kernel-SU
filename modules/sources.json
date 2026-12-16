@@ -32,7 +32,7 @@
       "id": "zygisksu",
       "name": "Zygisk Next",
       "authors": [{"name": "5ec1cff", "link": "https://github.com/5ec1cff"}, {"name": "Nullptr", "link": "https://github.com/LSPosed"}, {"name": "aviraxp", "link": "https://github.com/aviraxp"}],
-      "summary": "Standalone implementation of Zygisk. Needed by Zygisk modules such as Vector and Play Integrity Fork. Pick either Zygisk Next or ReZygisk, not both.",
+      "summary": "Standalone implementation of Zygisk. Needed by Zygisk modules such as Vector and Play Integrity Fix. Pick either Zygisk Next or ReZygisk, not both.",
       "repo": "LSPosed/ZygiskNext",
       "asset": "-release\\.zip$"
     },
@@ -62,17 +62,17 @@
     },
     {
       "id": "playintegrityfix",
-      "name": "Play Integrity Fork",
-      "authors": [{"name": "osm0sis", "link": "https://github.com/osm0sis"}, {"name": "chiteroman", "link": "https://github.com/chiteroman"}],
-      "summary": "Fixes Play Integrity verdicts below Android 13 and Google Wallet/RCS on Android 7+. Needs Zygisk.",
-      "repo": "osm0sis/PlayIntegrityFork",
-      "asset": "^PlayIntegrityFork-.*\\.zip$"
+      "name": "Play Integrity Fix [INJECT]",
+      "authors": [{"name": "chiteroman", "link": "https://github.com/chiteroman"}, {"name": "KOWX712", "link": "https://github.com/KOWX712"}],
+      "summary": "Fixes Play Integrity on Android 8 to 17 by spoofing a current Pixel fingerprint, fetched by Action or the WebUI. Use it or AlwaysStrong, not both (AlwaysStrong removes it). Needs Zygisk.",
+      "repo": "KOWX712/PlayIntegrityFix",
+      "asset": "^PlayIntegrityFix_.*-inject-s\\.zip$"
     },
     {
       "id": "tricky_store",
       "name": "AlwaysStrong [Inject]",
       "authors": [{"name": "Evokerr", "link": "https://gitlab.com/Evokerr"}, {"name": "JingMatrix", "link": "https://github.com/JingMatrix"}, {"name": "Enginex0", "link": "https://github.com/Enginex0"}, {"name": "osm0sis", "link": "https://github.com/osm0sis"}, {"name": "KOWX712", "link": "https://github.com/KOWX712"}],
-      "summary": "STRONG Play Integrity in one module, inject build: TEESimulator-RS plus PlayIntegrityFix inject-s for the fingerprint spoof. Tap Action to fetch a keybox and a Pixel fingerprint. Disables Play Integrity Fork, Tricky Store and other TEE modules. Needs Zygisk.",
+      "summary": "STRONG Play Integrity in one module, inject build: TEESimulator-RS plus PlayIntegrityFix inject-s for the fingerprint spoof. Tap Action to fetch a keybox and a Pixel fingerprint. Disables Play Integrity Fix/Fork, Tricky Store and other TEE modules. Needs Zygisk.",
       "gitlab": "Evokerr/AlwaysStrong",
       "asset": "-inject\\.zip$"
     },

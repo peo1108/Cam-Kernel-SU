@@ -32,6 +32,7 @@ mod defs;
 mod feature;
 mod feature_id;
 mod gki;
+mod gki_pack;
 mod hide_bootloader;
 mod hiding_audit;
 #[cfg(target_os = "android")]

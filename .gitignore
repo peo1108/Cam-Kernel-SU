@@ -28,3 +28,4 @@ cam-signing-keys-*.enc
 # submodule is de-initialised and the path is treated as plain files)
 /native/teesim/out/
 /native/teesim/build/
+/gki/out/

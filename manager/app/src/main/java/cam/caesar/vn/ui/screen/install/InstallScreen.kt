@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cam.caesar.vn.R
 import cam.caesar.vn.getKernelVersion
+import cam.caesar.vn.gki.GkiChoices
+import cam.caesar.vn.gki.GkiRepository
 import cam.caesar.vn.ui.component.choosekmidialog.ChooseKmiDialog
 import cam.caesar.vn.ui.component.dialog.DownloadDialog
 import cam.caesar.vn.ui.component.dialog.rememberLoadingDialog
@@ -94,6 +96,10 @@ fun InstallScreen() {
     val isGkiDevice by produceState(initialValue = false) { value = getKernelVersion().isGKI() }
     val customAvbKey by produceState(initialValue = false, rootAvailable) {
         value = rootAvailable && withContext(Dispatchers.IO) { isCustomAvbKey() }
+    }
+    // Y700 Gen5: a GKI kernel with Cam built in, from the release feed (gki/)
+    val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable) {
+        value = if (rootAvailable) GkiRepository.choices() else null
     }
 
     val selectFileTip = stringResource(id = R.string.select_file_tip, defaultPartition)
@@ -281,6 +287,7 @@ fun InstallScreen() {
         blockModulesEnabled = blockModulesEnabled,
         blockModules = blockModules,
         blockModulesValid = isBlockModulesValid(effectiveBlockModules),
+        gki = gkiChoices,
     )
     val actions = InstallScreenActions(
         onBack = dropUnlessResumed { navigator.pop() },
@@ -336,7 +343,15 @@ fun InstallScreen() {
         },
         onBlockModulesChange = {
             blockModules = it
-        }
+        },
+        onInstallGki = {
+            gkiChoices?.offer?.build?.let { build ->
+                navigator.push(
+                    Route.Flash(FlashIt.InstallGki(build.imageUrl, build.imageSha256, build.infoUrl))
+                )
+            }
+        },
+        onUninstallGki = { navigator.push(Route.Flash(FlashIt.UninstallGki)) },
     )
 
     InstallScreenMiuix(state, actions, miuixSnackbarHost)

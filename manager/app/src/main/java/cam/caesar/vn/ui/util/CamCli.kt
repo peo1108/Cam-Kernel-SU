@@ -28,6 +28,7 @@ import cam.caesar.vn.data.model.visible
 import cam.caesar.vn.data.repository.SettingsRepositoryImpl
 import cam.caesar.vn.camApp
 import cam.caesar.vn.files.shellQuote
+import cam.caesar.vn.gki.GkiRepository
 import cam.caesar.vn.ui.screen.install.SeedApp
 import cam.caesar.vn.ui.screen.install.isValidSeedPackageName
 import cam.caesar.vn.ui.util.module.readModuleIdFromZip
@@ -304,6 +305,42 @@ fun restoreBoot(
     val result = flashWithIO("${getCamDaemonPath()} boot-restore -f", onStdout, onStderr)
     return FlashResult(result)
 }
+
+/**
+ * Downloads a GKI kernel and its .json from the release feed and lets camd write it over the
+ * stock boot copy (`camd gki install-kernel`). The init_boot keeps loading the LKM, which steps
+ * aside once the kernel has Cam built in.
+ */
+fun installGki(
+    imageUrl: String,
+    imageSha256: String?,
+    infoUrl: String,
+    onStdout: (String) -> Unit,
+    onStderr: (String) -> Unit,
+): FlashResult {
+    val image = File(camApp.cacheDir, "gki-kernel.Image.xz")
+    val info = File(camApp.cacheDir, "gki-kernel.json")
+    try {
+        onStdout("- Downloading ${imageUrl.substringAfterLast('/')}")
+        GkiRepository.download(infoUrl, info, null) {}
+        GkiRepository.download(imageUrl, image, imageSha256, onStdout)
+        val result = flashWithIO(
+            "${getCamDaemonPath()} gki install-kernel ${image.absolutePath} --info ${info.absolutePath}",
+            onStdout,
+            onStderr,
+        )
+        return FlashResult(result)
+    } catch (e: Exception) {
+        return FlashResult(-1, e.message ?: "Download failed", false)
+    } finally {
+        image.delete()
+        info.delete()
+    }
+}
+
+/** Writes the stock boot copy back (`camd gki restore`): the LKM loads again after a reboot. */
+fun uninstallGki(onStdout: (String) -> Unit, onStderr: (String) -> Unit): FlashResult =
+    FlashResult(flashWithIO("${getCamDaemonPath()} gki restore", onStdout, onStderr))
 
 fun uninstallPermanently(
     onStdout: (String) -> Unit, onStderr: (String) -> Unit

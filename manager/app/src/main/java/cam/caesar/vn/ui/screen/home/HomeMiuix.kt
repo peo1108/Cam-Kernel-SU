@@ -167,6 +167,20 @@ fun HomePagerMiuix(
                         if (state.showGkiWarning) {
                             WarningCard(stringResource(id = R.string.home_gki_warning), level = WarningLevel.Notice)
                         }
+                        state.gki?.checkFailed?.let { check ->
+                            // the Install page offers going back to the LKM
+                            WarningCard(
+                                message = stringResource(R.string.gki_check_failed, check.problems.joinToString("; ")),
+                                onClick = actions.onInstallClick,
+                            )
+                        }
+                        if (state.showGkiUpdate) {
+                            WarningCard(
+                                message = stringResource(R.string.home_gki_update),
+                                level = WarningLevel.Notice,
+                                onClick = actions.onInstallClick,
+                            )
+                        }
                         if (state.requiresNewKernel) {
                             WarningCard(
                                 stringResource(

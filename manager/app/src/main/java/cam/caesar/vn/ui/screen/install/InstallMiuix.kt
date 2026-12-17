@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cam.caesar.vn.R
+import cam.caesar.vn.gki.shown
 import cam.caesar.vn.ui.component.dialog.rememberConfirmDialog
 import cam.caesar.vn.ui.component.miuix.WarningCard
 import cam.caesar.vn.ui.theme.LocalEnableBlur
@@ -126,6 +127,13 @@ internal fun InstallScreenMiuix(
                 overscrollEffect = null,
             ) {
                 item {
+                    uiState.gki?.takeIf { it.shown() }?.let { gki ->
+                        GkiCard(
+                            gki = gki,
+                            onInstall = actions.onInstallGki,
+                            onUninstall = actions.onUninstallGki,
+                        )
+                    }
                     if (uiState.directInstallBlocked) {
                         WarningCard(
                             message = stringResource(R.string.direct_install_avb_blocked),

@@ -35,6 +35,8 @@ import cam.caesar.vn.ui.util.LkmSelection
 import cam.caesar.vn.ui.util.downloadBoot
 import cam.caesar.vn.ui.util.flashModule
 import cam.caesar.vn.ui.util.installBoot
+import cam.caesar.vn.ui.util.installGki
+import cam.caesar.vn.ui.util.uninstallGki
 import cam.caesar.vn.ui.util.restoreBoot
 import cam.caesar.vn.ui.util.uninstallPermanently
 import java.io.File
@@ -103,6 +105,18 @@ sealed class FlashIt : Parcelable {
 
     @Parcelize
     data object FlashUninstall : FlashIt()
+
+    /** A GKI kernel from the release feed over the stock boot (Y700 Gen5, gki/). */
+    @Parcelize
+    data class InstallGki(
+        val imageUrl: String,
+        val imageSha256: String?,
+        val infoUrl: String,
+    ) : FlashIt()
+
+    /** The stock boot back: Cam loads as the LKM again. */
+    @Parcelize
+    data object UninstallGki : FlashIt()
 }
 
 fun flashModulesSequentially(
@@ -167,6 +181,8 @@ fun flashIt(
 
         FlashIt.FlashRestore -> restoreBoot(onStdout, onStderr)
         FlashIt.FlashUninstall -> uninstallPermanently(onStdout, onStderr)
+        is FlashIt.InstallGki -> installGki(flashIt.imageUrl, flashIt.imageSha256, flashIt.infoUrl, onStdout, onStderr)
+        FlashIt.UninstallGki -> uninstallGki(onStdout, onStderr)
     }
 }
 

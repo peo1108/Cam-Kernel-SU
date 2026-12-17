@@ -1,6 +1,7 @@
 package cam.caesar.vn.ui.screen.install
 
 import androidx.compose.runtime.Immutable
+import cam.caesar.vn.gki.GkiChoices
 import cam.caesar.vn.ui.util.LkmSelection
 
 @Immutable
@@ -25,6 +26,8 @@ internal data class InstallUiState(
     val blockModulesEnabled: Boolean,
     val blockModules: String,
     val blockModulesValid: Boolean,
+    /** GKI choices for this device (Y700 Gen5), or null while loading or without camd gki */
+    val gki: GkiChoices? = null,
 )
 
 @Immutable
@@ -43,4 +46,6 @@ internal data class InstallScreenActions(
     val onSelectForceBackup: (Boolean) -> Unit,
     val onSelectBlockModules: (Boolean) -> Unit,
     val onBlockModulesChange: (String) -> Unit,
+    val onInstallGki: () -> Unit = {},
+    val onUninstallGki: () -> Unit = {},
 )

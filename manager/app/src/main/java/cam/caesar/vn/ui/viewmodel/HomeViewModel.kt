@@ -21,6 +21,8 @@ import cam.caesar.vn.data.repository.SettingsRepositoryImpl
 import cam.caesar.vn.data.repository.UpdateRepository
 import cam.caesar.vn.data.repository.UpdateRepositoryImpl
 import cam.caesar.vn.getKernelVersion
+import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.gkiChoices
 import cam.caesar.vn.camApp
 import cam.caesar.vn.ui.screen.home.HidingSummary
 import cam.caesar.vn.ui.screen.home.HomeUiState
@@ -95,15 +97,32 @@ class HomeViewModel(
                 if (state.isManager && state.isRootAvailable) state.copy(bootGuard = getBootGuardStatus()) else state
             }
             _uiState.update {
-                baseState.copy(update = it.update, offer = it.offer, installState = it.installState, whatsNew = it.whatsNew, hiding = it.hiding)
+                baseState.copy(update = it.update, offer = it.offer, installState = it.installState, whatsNew = it.whatsNew, hiding = it.hiding, gki = it.gki)
             }
             refreshHiding()
+            refreshGki(baseState)
             withContext(Dispatchers.IO) { checkWhatsNew() }
             if (baseState.checkUpdateEnabled) {
                 val result = updateRepo.fetchLatest()
                 _uiState.update { it.copy(update = keepKnownUpdate(it.update, result)) }
                 val offer = updateRepo.fetchOffer(_uiState.value.update?.versionCode ?: 0)
                 _uiState.update { it.copy(offer = offer.getOrElse { _ -> it.offer }) }
+            }
+        }
+    }
+
+    /** camd's GKI state at once, then this device's kernel from the feed when updates are checked. */
+    private fun refreshGki(state: HomeUiState) {
+        viewModelScope.launch {
+            if (!state.isManager || !state.isRootAvailable) {
+                _uiState.update { it.copy(gki = null) }
+                return@launch
+            }
+            val status = GkiRepository.status()
+            _uiState.update { it.copy(gki = gkiChoices(status, it.gki?.offer)) }
+            if (status != null && state.checkUpdateEnabled) {
+                val offer = GkiRepository.findOffer()
+                _uiState.update { it.copy(gki = gkiChoices(status, offer)) }
             }
         }
     }

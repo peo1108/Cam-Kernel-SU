@@ -1,0 +1,119 @@
+package cam.caesar.vn.gki
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class GkiStatusTest {
+
+    private val lkmStatus = """
+        {
+          "lkm": true,
+          "version": 33391,
+          "release": "6.12.30-android16-5-g1750f757fabe-ab13938768-4k",
+          "slot": "_b",
+          "stock_backup": false,
+          "source_id": "aaaa",
+          "installed": null,
+          "pending": null,
+          "check": null
+        }
+    """.trimIndent()
+
+    private fun gkiStatus(sourceId: String = "bbbb", check: String = "null", pending: String = "null") = """
+        {
+          "lkm": false,
+          "version": 33391,
+          "release": "6.12.30-android16-5-g1750f757fabe-ab13938768-4k",
+          "slot": "_b",
+          "stock_backup": true,
+          "source_id": "$sourceId",
+          "installed": {"target": "y700g5-088", "ksu_version": 33391, "source_id": "bbbb"},
+          "pending": $pending,
+          "check": $check
+        }
+    """.trimIndent()
+
+    private fun offer(sourceId: String) = GkiOffer(
+        GkiBuild("y700g5-088", 33391, "gki-y700g5-088-33391.Image.xz", "u", 1, null, "gki-y700g5-088-33391.json", "i"),
+        GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", "r", 33391, sourceId),
+    )
+
+    @Test
+    fun parsesCamdStatus() {
+        val s = parseGkiStatus(gkiStatus())!!
+        assertFalse(s.lkm)
+        assertEquals(33391, s.version)
+        assertEquals("_b", s.slot)
+        assertTrue(s.stockBackup)
+        assertEquals(GkiInstalled("y700g5-088", 33391, "bbbb"), s.installed)
+        assertFalse(s.pending)
+        assertNull(s.check)
+    }
+
+    @Test
+    fun parsesCheck() {
+        val s = parseGkiStatus(
+            gkiStatus(check = """{"target": "y700g5-088", "ok": false, "problems": ["Cam runs as an LKM"]}"""),
+        )!!
+        assertEquals(GkiCheck("y700g5-088", false, listOf("Cam runs as an LKM")), s.check)
+    }
+
+    @Test
+    fun badStatusIsNull() {
+        assertNull(parseGkiStatus("camd: unknown command"))
+        assertNull(parseGkiStatus("{}"))
+    }
+
+    @Test
+    fun lkmWithOfferCanInstall() {
+        val c = gkiChoices(parseGkiStatus(lkmStatus), offer("bbbb"))
+        assertFalse(c.runningGki)
+        assertTrue(c.canInstall)
+        assertFalse(c.canUpdate)
+        assertFalse(c.canUninstall)
+    }
+
+    @Test
+    fun lkmWithoutOfferOffersNothing() {
+        val c = gkiChoices(parseGkiStatus(lkmStatus), null)
+        assertFalse(c.canInstall || c.canUpdate || c.canUninstall)
+    }
+
+    @Test
+    fun gkiOffersUpdateOnlyForAnotherBuild() {
+        val s = parseGkiStatus(gkiStatus(sourceId = "bbbb"))
+        assertFalse(gkiChoices(s, offer("bbbb")).canUpdate)
+        assertTrue(gkiChoices(s, offer("cccc")).canUpdate)
+        assertFalse(gkiChoices(s, offer("cccc")).canInstall)
+        assertTrue(gkiChoices(s, null).canUninstall)
+    }
+
+    @Test
+    fun pendingWaitsForReboot() {
+        val pending = """{"target": "y700g5-088"}"""
+        val lkmPending = lkmStatus.replace("\"pending\": null", "\"pending\": $pending")
+            .replace("\"stock_backup\": false", "\"stock_backup\": true")
+        val c = gkiChoices(parseGkiStatus(lkmPending), offer("bbbb"))
+        assertTrue(c.rebootPending)
+        assertFalse(c.canInstall)
+        // written but not booted: going back is still offered
+        assertTrue(c.canUninstall)
+    }
+
+    @Test
+    fun failedCheckIsShown() {
+        val s = parseGkiStatus(gkiStatus(check = """{"target": "y700g5-088", "ok": false, "problems": ["x"]}"""))
+        assertEquals(listOf("x"), gkiChoices(s, null).checkFailed?.problems)
+        val ok = parseGkiStatus(gkiStatus(check = """{"target": "y700g5-088", "ok": true, "problems": []}"""))
+        assertNull(gkiChoices(ok, null).checkFailed)
+    }
+
+    @Test
+    fun noStatusOffersNothing() {
+        val c = gkiChoices(null, offer("bbbb"))
+        assertFalse(c.canInstall || c.canUpdate || c.canUninstall)
+    }
+}

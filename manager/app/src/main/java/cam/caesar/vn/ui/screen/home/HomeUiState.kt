@@ -3,6 +3,7 @@ package cam.caesar.vn.ui.screen.home
 import androidx.compose.runtime.Immutable
 import cam.caesar.vn.KernelVersion
 import cam.caesar.vn.data.model.BootGuardStatus
+import cam.caesar.vn.gki.GkiChoices
 import cam.caesar.vn.update.ChangelogEntry
 import cam.caesar.vn.account.LockedRelease
 import cam.caesar.vn.update.UpdateInfo
@@ -38,6 +39,8 @@ data class HomeUiState(
     val bootGuard: BootGuardStatus = BootGuardStatus.Empty,
     /** null without root: the card is not shown */
     val hiding: HidingSummary? = null,
+    /** Cam's GKI kernel for this device (Y700 Gen5, gki/); null without root or camd gki */
+    val gki: GkiChoices? = null,
 ) {
     val showBootGuardNotice: Boolean
         get() = bootGuard.hasNotice
@@ -45,8 +48,15 @@ data class HomeUiState(
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
 
+    // Built into the kernel but not Cam's own GKI install (which keeps the stock boot to go back to)
     val showGkiWarning: Boolean
-        get() = camVersion != null && lkmMode == false
+        get() = camVersion != null && lkmMode == false && gki?.canUninstall != true
+
+    val showGkiUpdate: Boolean
+        get() = gki?.canUpdate == true
+
+    val showGkiCheckFailed: Boolean
+        get() = gki?.checkFailed != null
 
     val showLkmUpdate: Boolean
         get() = isManager &&

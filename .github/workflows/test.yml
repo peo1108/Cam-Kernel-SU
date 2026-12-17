@@ -26,6 +26,7 @@ on:
       - 'scripts/test_check_apk_strings.py'
       - 'scripts/device_detector_scan.py'
       - 'scripts/test_device_detector_scan.py'
+      - 'scripts/cam_patch/**'
       - 'site/api/**'
       - 'gki/**'
   pull_request:
@@ -47,6 +48,7 @@ on:
       - 'scripts/test_check_apk_strings.py'
       - 'scripts/device_detector_scan.py'
       - 'scripts/test_device_detector_scan.py'
+      - 'scripts/cam_patch/**'
       - 'site/api/**'
   workflow_dispatch:
   # release.yml runs every test before it publishes an OTA update
@@ -72,6 +74,9 @@ jobs:
 
       - name: GKI boot packer and targets tests
         run: python3 -m unittest discover -s gki -p 'test_*.py' -v
+
+      - name: cam patch (PC patcher) tests
+        run: python3 -m unittest discover -s scripts/cam_patch -p 'test_*.py' -v
 
   # caesarvn.xyz API (site/api): accounts, payments and the SePay webhook, devices, OTA, 2FA.
   site-api:

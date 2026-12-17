@@ -130,5 +130,123 @@ class PatchGki(unittest.TestCase):
             cam_patch.patch_gki(self.stock, self.xz, info)
 
 
+class FakeResponse:
+    """urlopen() stand-in: serves `data`, raising OSError after `fail_after` bytes if set."""
+
+    def __init__(self, data, fail_after=None):
+        self.data, self.pos, self.fail_after = data, 0, fail_after
+
+    def read(self, n=-1):
+        if self.fail_after is not None and self.pos >= self.fail_after:
+            raise OSError("connection reset")
+        n = len(self.data) - self.pos if n < 0 else n
+        if self.fail_after is not None:
+            n = min(n, self.fail_after - self.pos)
+        chunk = self.data[self.pos : self.pos + n]
+        self.pos += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class Download(unittest.TestCase):
+    ASSET = {"name": "x.bin", "size": 300000, "browser_download_url": "https://x/x.bin"}
+    DATA = bytes(range(256)) * 1171 + b"\0" * 224
+
+    def test_download_writes_and_reuses(self):
+        with tempfile.TemporaryDirectory() as d:
+            calls = []
+
+            def opener(url, timeout=None):
+                calls.append(url)
+                return FakeResponse(self.DATA)
+
+            p = cam_patch.download(self.ASSET, Path(d), opener=opener)
+            self.assertEqual(p.read_bytes(), self.DATA)
+            self.assertEqual(cam_patch.download(self.ASSET, Path(d), opener=opener), p)
+            self.assertEqual(len(calls), 1)
+
+    def test_download_is_atomic(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(cam_patch.PatchError):
+                cam_patch.download(
+                    self.ASSET, Path(d), opener=lambda u, timeout=None: FakeResponse(self.DATA, 100000)
+                )
+            self.assertEqual(list(Path(d).iterdir()), [])
+
+    def test_download_short_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            with self.assertRaises(cam_patch.PatchError):
+                cam_patch.download(
+                    self.ASSET, Path(d), opener=lambda u, timeout=None: FakeResponse(self.DATA[:5])
+                )
+            self.assertEqual(list(Path(d).iterdir()), [])
+
+
+class RunCamd(unittest.TestCase):
+    def fake(self, d, body):
+        script = Path(d) / "fake camd.py"
+        script.write_text("import sys\nargs = sys.argv[1:]\n" + body, encoding="utf-8")
+        return [sys.executable, str(script)]
+
+    def test_run_camd_passes_args(self):
+        with tempfile.TemporaryDirectory(prefix="dự án ") as d:
+            cmd = self.fake(
+                d,
+                "import pathlib\n"
+                "o = args[args.index('-o') + 1]; n = args[args.index('--out-name') + 1]\n"
+                "pathlib.Path(o, n).write_text(' '.join(args[:5]), encoding='utf-8')\n",
+            )
+            img = Path(d) / "init boot.img"
+            img.write_bytes(b"x")
+            out = Path(d) / "init_boot-cam-1.img"
+            cam_patch.run_camd(cmd, img, "android16-6.12", out)
+            self.assertEqual(
+                out.read_text(encoding="utf-8"), f"boot-patch -b {img} --kmi android16-6.12"
+            )
+
+    def test_run_camd_failure(self):
+        with tempfile.TemporaryDirectory() as d:
+            cmd = self.fake(
+                d,
+                "import pathlib\n"
+                "o = args[args.index('-o') + 1]; n = args[args.index('--out-name') + 1]\n"
+                "pathlib.Path(o, n).write_bytes(b'half')\n"
+                "print('Patch Error: boom'); sys.exit(1)\n",
+            )
+            img = Path(d) / "init_boot.img"
+            img.write_bytes(b"x")
+            out = Path(d) / "init_boot-cam-1.img"
+            with self.assertRaises(cam_patch.PatchError) as cm:
+                cam_patch.run_camd(cmd, img, "android16-6.12", out)
+            self.assertIn("boom", str(cm.exception))
+            self.assertFalse(out.exists())
+
+    def test_run_camd_no_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            cmd = self.fake(d, "print('ok')\n")
+            img = Path(d) / "init_boot.img"
+            img.write_bytes(b"x")
+            with self.assertRaises(cam_patch.PatchError):
+                cam_patch.run_camd(cmd, img, "android16-6.12", Path(d) / "o.img")
+
+
+class IdentifyImage(unittest.TestCase):
+    def test_identify_image(self):
+        y700 = next(t for t in TARGETS["targets"] if t["id"] == "y700g5-088")
+        self.assertEqual(
+            cam_patch.identify_image(y700["stock_boot_sha256"], TARGETS), ("y700g5-088", "boot")
+        )
+        self.assertEqual(
+            cam_patch.identify_image(y700["stock_init_boot_sha256"], TARGETS),
+            ("y700g5-088", "init_boot"),
+        )
+        self.assertIsNone(cam_patch.identify_image("1" * 64, TARGETS))
+
+
 if __name__ == "__main__":
     unittest.main()

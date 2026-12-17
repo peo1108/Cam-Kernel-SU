@@ -2,7 +2,8 @@
 // repository can go private (docs/CAM_CHANGES.md, section 14). Runs after `vitepress build`:
 //
 //   dist/dl/<tag>/<file>              release files (latest stable: every asset; the five stable
-//                                     releases before it and newer betas: the APK only)
+//                                     releases before it and newer betas: the APK and the GKI
+//                                     kernels gki-*)
 //   dist/feed/releases.json           the GitHub releases API layout the Manager's OTA parses
 //                                     (UpdateInfo.kt parseReleases), pointing at /dl/ and carrying
 //                                     a sha256 digest computed here
@@ -64,7 +65,8 @@ let fetched = 0
 const feed = []
 for (const r of keep) {
   const everything = r === stable[0]
-  const assets = r.assets.filter((a) => everything || a.name.endsWith('.apk'))
+  // the GKI kernels too: a Manager installs the one of its own version (Y700 Gen5, gki/)
+  const assets = r.assets.filter((a) => everything || a.name.endsWith('.apk') || a.name.startsWith('gki-'))
   const dir = join(DIST, 'dl', r.tag_name)
   await mkdir(dir, { recursive: true })
   const out = []

@@ -59,10 +59,19 @@ jobs:
       - tests
     uses: ./.github/workflows/build-manager.yml
     secrets: inherit
+
+  # Y700 Gen5 GKI kernels (gki/): the Manager downloads them from the release
+  build-gki:
+    needs:
+      - changelog
+      - tests
+    uses: ./.github/workflows/build-gki.yml
+
   release:
     needs:
       - changelog
       - build-manager
+      - build-gki
     runs-on: ubuntu-latest
     # Creating the release needs write access; the default token can be read-only on forks.
     permissions:
@@ -112,6 +121,11 @@ jobs:
             fi
           done
 
+      - name: Collect GKI kernels
+        run: |
+          mkdir -p gki
+          mv gki-*/gki-* gki/
+
       - name: Display structure of downloaded files
         run: ls -R
 
@@ -126,3 +140,4 @@ jobs:
             lkm/lkm-*_camsu.ko
             camd/camd-*
             caminit/*
+            gki/gki-*

@@ -1,0 +1,57 @@
+name: Build GKI kernels
+# Cam built into the stock GKI kernel of each device and ROM in gki/targets.json (Y700 Gen5).
+# gki/build.sh, the same script local builds run, stops unless the kernel version, config and
+# module CRCs are the stock ROM's. Each target leaves gki-<target>-<version>.Image.xz + .json,
+# which Release attaches and the Manager installs (camd gki install-kernel).
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.set.outputs.include }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: gki/targets.json
+      - id: set
+        run: |
+          include=$(jq -c '[.targets[] | {id}]' gki/targets.json)
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+          echo "$include"
+
+  build:
+    needs: matrix
+    name: ${{ matrix.id }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include: ${{ fromJSON(needs.matrix.outputs.include) }}
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - uses: actions/checkout@v7
+        with:
+          # the Cam version is 30000 + commit count, as for the LKM
+          fetch-depth: 0
+
+      - name: Build
+        run: |
+          git config --global user.email ci@localhost
+          git config --global user.name ci
+          bash gki/build.sh "${{ matrix.id }}" --image-only
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gki-${{ matrix.id }}
+          path: |
+            gki/out/gki-${{ matrix.id }}-*.Image.xz
+            gki/out/gki-${{ matrix.id }}-*.json
+          if-no-files-found: error

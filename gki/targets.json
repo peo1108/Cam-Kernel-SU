@@ -5,7 +5,9 @@
     "manifest_<bid>.xml) with upstream/dest-branch dropped so every project syncs by commit.",
     "release and version are what uname -r and /proc/version print on the stock ROM: the build",
     "stops unless the new Image says exactly the same. The stock boot partition is not in git",
-    "(gki/out/<id>-stock/boot_b.img); its sha256 is."
+    "(gki/out/<id>-stock/boot_b.img); its sha256 is.",
+    "same_kernel_as: this ROM's boot partition holds exactly that target's stock kernel, so",
+    "build.sh <that target> writes this ROM's files too (one kernel build, one CI job)."
   ],
   "targets": [
     {
@@ -21,6 +23,17 @@
       "stock_kernel_sha256": "c77d542d1620dc3d2fb94e1eaecc7384fb1884615e6d03f5a7b6a9c525fe335d",
       "stock_boot_sha256": "5173be64d8f33749f477d59196367bdeee9536080109fb152a659a51b9ac0073",
       "stock_init_boot_sha256": "f205ad432b993755bb8f9aeb4e73ace7d04b8b6f936e62cf72644fbb1756dbbc"
+    },
+    {
+      "id": "y700g5-043",
+      "model": "TB323FU",
+      "rom": "2.0.11.043",
+      "same_kernel_as": "y700g5-088",
+      "release": "6.12.30-android16-5-g1750f757fabe-ab13938768-4k",
+      "version": "Linux version 6.12.30-android16-5-g1750f757fabe-ab13938768-4k (kleaf@build-host) (Android (12833971, +pgo, +bolt, +lto, +mlgo, based on r536225) clang version 19.0.1 (https://android.googlesource.com/toolchain/llvm-project b3a530ec6537146650e42be89f1089e9a3588460), LLD 19.0.1) #1 SMP PREEMPT Thu Aug 14 19:19:26 UTC 2025",
+      "stock_kernel_sha256": "c77d542d1620dc3d2fb94e1eaecc7384fb1884615e6d03f5a7b6a9c525fe335d",
+      "stock_boot_sha256": "f83604375fe2398c09f489fb2b2a8e566a879fb025f0bce59d3dda7c2e9495dd",
+      "stock_init_boot_sha256": "14f5920ff67de5c53d3436949644d5d6d5d49e74b475d34a9670a197bc85e224"
     }
   ]
 }

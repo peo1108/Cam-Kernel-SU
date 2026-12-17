@@ -25,6 +25,18 @@ verify as on the stock kernel and module protection is left alone. `--no-ksu` bu
 untouched tree: on 2026-12-17 it differed from Google's Image only in the 20-byte GNU build-id
 (it hashes the build's own key; `/sys/kernel/notes` is not readable by shell or apps).
 
+## ROMs that share a kernel
+
+ZUXOS 2.0.11.043 ships the very same kernel as 088 (its `boot.img` holds Google's build
+13938768 Image byte for byte; only the vbmeta of the boot image differs, by its fingerprint).
+Its target says `"same_kernel_as": "y700g5-088"`: `build.sh y700g5-088` builds the kernel once
+and writes `gki-y700g5-043-<version>.Image.xz` + `.json` beside 088's, with 043's ROM and stock
+boot sha256, and packs `cam-gki-y700g5-043-<version>.img` when `gki/out/y700g5-043-stock/boot_b.img`
+is there (the ROM package's `image/boot.img`). CI builds only targets without `same_kernel_as`.
+`test_targets.py` checks that a shared target has the same model, `uname -r`, `/proc/version`
+and stock kernel as its base. No 043 device was at hand: the kernel is the one tested on 088,
+and 043's boot image round-trips through `pack_boot.py` to its stock sha256.
+
 ## Build (WSL or CI)
 
     bash gki/build.sh y700g5-088            # sync, build, check, pack
@@ -52,7 +64,7 @@ GKI signature blob and the AVB vbmeta behind it and updating the AVB footer, as 
 overwritten), writes the running slot and reads it back. At boot-completed camd compares the
 running kernel with what was flashed (`gki_check.json`). `init_boot` keeps the LKM patch:
 caminit skips loading `camsu.ko` when Cam is already in the kernel. The stock (unpatched)
-`init_boot` of 088 is in the tablet's Download folder (sha256 in `targets.json`).
+`init_boot` of 088 is in the tablet's Download folder (sha256 in `targets.json`); 043's is `image/init_boot.img` of its ROM package.
 
 If a flashed kernel does not boot: `fastboot flash boot_b gki/out/y700g5-088-stock/boot_b.img`
 (USB cable). Try a new build with `fastboot boot <img>` first: it does not write anything.

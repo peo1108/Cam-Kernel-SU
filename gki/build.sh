@@ -31,16 +31,37 @@ for arg in "$@"; do
 done
 
 field() {
-  python3 - "$TARGETS" "$TARGET" "$1" <<'PY'
+  python3 - "$TARGETS" "${2:-$TARGET}" "$1" <<'PY'
 import json, sys
 path, target, key = sys.argv[1:]
 for t in json.load(open(path))["targets"]:
     if t["id"] == target:
-        print(t[key])
+        print(t.get(key, ""))
         sys.exit(0)
 sys.exit(f"unknown target {target}; see gki/targets.json")
 PY
 }
+
+# A ROM whose kernel is byte for byte another target's (same_kernel_as) gets its files from
+# that target's build: the kernel is built once.
+BASE_TARGET=$(field same_kernel_as)
+if [ -n "$BASE_TARGET" ]; then
+  echo "$TARGET has the kernel of $BASE_TARGET: run gki/build.sh $BASE_TARGET, which writes both"
+  exit 2
+fi
+SHARERS=$(python3 - "$TARGETS" "$TARGET" <<'PY'
+import json, sys
+path, target = sys.argv[1:]
+ts = json.load(open(path))["targets"]
+base = next(t for t in ts if t["id"] == target)
+for t in ts:
+    if t.get("same_kernel_as") == target:
+        for k in ("model", "release", "version", "stock_kernel_sha256"):
+            if t[k] != base[k]:
+                sys.exit(f"{t['id']}: {k} differs from {target}, so it cannot share its kernel")
+        print(t["id"])
+PY
+)
 
 WORK="${WORK:-$HOME/gki-build}"
 OUT="${OUT:-$SRC/gki/out}"
@@ -150,7 +171,6 @@ if [ "$BANNER" != "$VERSION" ]; then
   exit 1
 fi
 echo "version matches the stock ROM"
-STOCK="$OUT/$TARGET-stock"
 # The ROM's kernel is Google's build (stock_kernel_sha256): its Image and vmlinux.symvers from
 # ci.android.com are the reference, here and in CI, which has no copy of the device.
 GOOGLE="$OUT/google-$(field google_bid)"
@@ -179,12 +199,15 @@ fi
 grep -aq "camd" dist/Image || { echo "Cam is missing from the Image"; exit 1; }
 
 log "release files"
-# what the Manager downloads (camd gki install-kernel): the kernel and what it was built for
+# what the Manager downloads (camd gki install-kernel): the kernel and what it was built for,
+# once per ROM that runs this kernel
 KSU_VERSION=$((30000 + KSU_GIT_VERSION))
 mkdir -p "$OUT"
-BASE="$OUT/gki-$TARGET-$KSU_VERSION"
-xz -T0 -9 -c dist/Image > "$BASE.Image.xz"
-python3 - "$TARGETS" "$TARGET" dist/Image "$BASE.json" "$KSU_VERSION" "$KSU_SOURCE_ID" <<'PY'
+xz -T0 -9 -c dist/Image > "$OUT/gki-$TARGET-$KSU_VERSION.Image.xz"
+for T in $TARGET $SHARERS; do
+  BASE="$OUT/gki-$T-$KSU_VERSION"
+  [ "$T" = "$TARGET" ] || cp "$OUT/gki-$TARGET-$KSU_VERSION.Image.xz" "$BASE.Image.xz"
+  python3 - "$TARGETS" "$T" dist/Image "$BASE.json" "$KSU_VERSION" "$KSU_SOURCE_ID" <<'PY'
 import hashlib, json, sys
 targets, target, image, out, ksu, source_id = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
@@ -193,17 +216,25 @@ info.update(target=target, cam_version=int(ksu), source_id=source_id,
             kernel_sha256=hashlib.sha256(open(image, "rb").read()).hexdigest())
 json.dump(info, open(out, "w"), indent=2)
 PY
-ls -la "$BASE.Image.xz" "$BASE.json"
+  ls -la "$BASE.Image.xz" "$BASE.json"
+done
 [ "$IMAGE_ONLY" = 1 ] && exit 0
 
 log "pack"
-STOCK_BOOT="$STOCK/boot_b.img"
-[ -f "$STOCK_BOOT" ] || { echo "missing $STOCK_BOOT (dd of the stock boot partition)"; exit 1; }
-[ "$(sha256sum "$STOCK_BOOT" | cut -d' ' -f1)" = "$(field stock_boot_sha256)" ] ||
-  { echo "$STOCK_BOOT is not the stock boot partition"; exit 1; }
-IMG="$OUT/cam-gki-$TARGET-$KSU_VERSION.img"
-python3 "$SRC/gki/pack_boot.py" --stock "$STOCK_BOOT" --kernel dist/Image --out "$IMG"
-python3 - "$TARGETS" "$TARGET" "$IMG" "$KSU_VERSION" <<'PY'
+# boot images for fastboot boot / camd gki flash, for each ROM whose stock boot is here
+for T in $TARGET $SHARERS; do
+  STOCK_BOOT="$OUT/$T-stock/boot_b.img"
+  WANT=$(field stock_boot_sha256 "$T")
+  if [ ! -f "$STOCK_BOOT" ]; then
+    [ "$T" = "$TARGET" ] && { echo "missing $STOCK_BOOT (dd of the stock boot partition)"; exit 1; }
+    echo "$T: no $STOCK_BOOT, not packed"
+    continue
+  fi
+  [ "$(sha256sum "$STOCK_BOOT" | cut -d' ' -f1)" = "$WANT" ] ||
+    { echo "$STOCK_BOOT is not the stock boot partition"; exit 1; }
+  IMG="$OUT/cam-gki-$T-$KSU_VERSION.img"
+  python3 "$SRC/gki/pack_boot.py" --stock "$STOCK_BOOT" --kernel dist/Image --out "$IMG"
+  python3 - "$TARGETS" "$T" "$IMG" "$KSU_VERSION" <<'PY'
 import hashlib, json, sys
 targets, target, img, ksu = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
@@ -213,3 +244,4 @@ info.update(target=target, cam_version=int(ksu),
 json.dump(info, open(img + ".json", "w"), indent=2)
 print(f"{img}\nsha256 {info['sha256']}")
 PY
+done

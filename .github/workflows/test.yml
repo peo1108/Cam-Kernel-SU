@@ -27,6 +27,7 @@ on:
       - 'scripts/device_detector_scan.py'
       - 'scripts/test_device_detector_scan.py'
       - 'site/api/**'
+      - 'gki/**'
   pull_request:
     branches: [ "main", "dev" ]
     paths:
@@ -68,6 +69,9 @@ jobs:
 
       - name: Detector scan tests
         run: python3 -m unittest scripts/test_device_detector_scan.py -v
+
+      - name: GKI boot packer and targets tests
+        run: python3 -m unittest discover -s gki -p 'test_*.py' -v
 
   # caesarvn.xyz API (site/api): accounts, payments and the SePay webhook, devices, OTA, 2FA.
   site-api:

@@ -18,7 +18,8 @@ jobs:
           sparse-checkout: gki/targets.json
       - id: set
         run: |
-          include=$(jq -c '[.targets[] | {id}]' gki/targets.json)
+          # a ROM with another target's kernel (same_kernel_as) comes out of that target's job
+          include=$(jq -c '[.targets[] | select(.same_kernel_as == null) | {id}]' gki/targets.json)
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "$include"
 
@@ -51,7 +52,8 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: gki-${{ matrix.id }}
+          # this target's files and those of the ROMs sharing its kernel
           path: |
-            gki/out/gki-${{ matrix.id }}-*.Image.xz
-            gki/out/gki-${{ matrix.id }}-*.json
+            gki/out/gki-*.Image.xz
+            gki/out/gki-*.json
           if-no-files-found: error

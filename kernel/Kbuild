@@ -87,6 +87,11 @@ endif
 
 ccflags-y += -I$(KSU_KERNEL_DIR) -I$(KSU_KERNEL_DIR)/include
 
+# GKI builds (gki/build.sh) run in Bazel's sandbox without .git: that script writes the
+# version, the source id and CONFIG_KSU := y here (Cam is built in without a Kconfig entry, so
+# /proc/config.gz stays the stock one). LKM builds have no such file.
+-include $(KSU_KERNEL_DIR)/gki_version.mk
+
 # preinit runner: a static nolibc binary embedded into camsu, see preinit/.
 # It is built against the installed UAPI headers of the target kernel
 # (CONFIG_HEADERS_INSTALL, enabled by gki_defconfig).
@@ -137,6 +142,11 @@ MDIR := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 
 # Workaround bazel
 # https://github.com/tiann/KernelSU/pull/316#issuecomment-1479043219
+ifdef KSU_GIT_VERSION_VALID
+ifneq ($(KSU_SOURCE_ID),)
+ccflags-y += -DKSU_SOURCE_ID=\"$(KSU_SOURCE_ID)\"
+endif
+else
 GIT := $(shell PATH="$$PATH":/usr/bin:/usr/local/bin which git)
 ifneq ($(GIT),)
 # Check if this is a git repository
@@ -163,6 +173,7 @@ endif
 endif
 else
 $(warning -- KernelSU: Git not detected, make sure git is installed in your PATH!)
+endif
 endif
 
 

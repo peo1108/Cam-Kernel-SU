@@ -1,0 +1,192 @@
+#!/bin/bash
+# Build Cam's GKI kernel for one device and ROM (gki/targets.json), in WSL or CI.
+#
+#   bash gki/build.sh <target> [--no-ksu] [--sync-only] [--image-only]
+#
+#   --no-ksu      build the untouched Google tree (checks the toolchain reproduces the stock Image)
+#   --sync-only   only sync the tree
+#   --image-only  build and check, do not pack a boot image (CI has no stock boot partition)
+#
+# Environment:
+#   WORK  kernel trees (default ~/gki-build), one per target
+#   OUT   results (default <repo>/gki/out); the stock boot partition is read from
+#         $OUT/<target>-stock/boot_b.img
+#   JOBS  bazel --jobs (default nproc)
+#   SKIP_SYNC=1  reuse the synced tree as it is
+set -euo pipefail
+
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+TARGETS="$SRC/gki/targets.json"
+TARGET="${1:?usage: gki/build.sh <target> [--no-ksu] [--sync-only] [--image-only]}"
+shift
+NO_KSU=0 SYNC_ONLY=0 IMAGE_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-ksu) NO_KSU=1 ;;
+    --sync-only) SYNC_ONLY=1 ;;
+    --image-only) IMAGE_ONLY=1 ;;
+    *) echo "unknown option $arg" >&2; exit 2 ;;
+  esac
+done
+
+field() {
+  python3 - "$TARGETS" "$TARGET" "$1" <<'PY'
+import json, sys
+path, target, key = sys.argv[1:]
+for t in json.load(open(path))["targets"]:
+    if t["id"] == target:
+        print(t[key])
+        sys.exit(0)
+sys.exit(f"unknown target {target}; see gki/targets.json")
+PY
+}
+
+WORK="${WORK:-$HOME/gki-build}"
+OUT="${OUT:-$SRC/gki/out}"
+JOBS="${JOBS:-$(nproc)}"
+TREE="$WORK/$TARGET"
+MANIFEST_BRANCH=$(field manifest_branch)
+VERSION=$(field version)
+log() { printf '\n== %s\n' "$*"; }
+
+command -v repo >/dev/null || {
+  mkdir -p "$HOME/bin"
+  curl -sSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+  chmod +x "$HOME/bin/repo"
+  export PATH="$HOME/bin:$PATH"
+}
+
+log "sync $TARGET ($MANIFEST_BRANCH, pinned manifest) -> $TREE"
+mkdir -p "$TREE"
+cd "$TREE"
+if [ ! -d .repo/manifests ]; then
+  repo init -q --depth=1 -u https://android.googlesource.com/kernel/manifest -b "$MANIFEST_BRANCH" </dev/null
+fi
+cp "$SRC/$(field manifest)" ".repo/manifests/cam-$TARGET.xml"
+repo init -q -m "cam-$TARGET.xml" </dev/null
+for i in 1 2 3 4; do
+  [ "${SKIP_SYNC:-0}" = 1 ] && break
+  repo sync -q -c -j8 --no-tags --force-sync && break
+  [ "$i" = 4 ] && { echo "repo sync failed"; exit 1; }
+  echo "repo sync failed, retry $i"; sleep 20
+done
+# undo what an earlier build changed, so --no-ksu really builds Google's tree
+git -C common update-index --no-assume-unchanged drivers/Makefile
+git -C common checkout -q -- . && git -C common clean -qfd
+echo "common at $(git -C common rev-parse --short=12 HEAD)"
+[ "$SYNC_ONLY" = 1 ] && exit 0
+
+if [ "$NO_KSU" = 0 ]; then
+  log "Cam kernel sources"
+  # Build what is committed: the version and source id describe HEAD, like the LKM build.
+  # A bare clone keeps WSL git away from the Windows checkout's line endings and junctions.
+  BARE="$WORK/cam-src.git"
+  rm -rf "$BARE"
+  git clone -q --bare --no-local "$SRC" "$BARE"
+  KSU_GIT_VERSION=$(git -C "$BARE" rev-list --count HEAD)
+  KSU_SOURCE_ID=$(git -C "$BARE" ls-tree --full-tree -r HEAD -- kernel uapi | grep -v 'kernel/tests/' | git -C "$BARE" hash-object --stdin)
+  KSU_DIR=common/drivers/kernelsu
+  rm -rf "$KSU_DIR"
+  mkdir -p "$KSU_DIR"
+  git -C "$BARE" archive HEAD kernel uapi | tar -x -C "$KSU_DIR" --strip-components=0
+  # flatten: kernel/* -> kernelsu/, uapi/ -> kernelsu/include/uapi (a symlink in git)
+  (cd "$KSU_DIR" && cp -r kernel/. . && rm -rf kernel tests include/uapi && mv uapi include/uapi)
+  cat > "$KSU_DIR/gki_version.mk" <<EOF
+# written by gki/build.sh: Bazel's sandbox has no .git
+CONFIG_KSU := y
+KSU_GIT_VERSION := $KSU_GIT_VERSION
+KSU_GIT_VERSION_VALID := 1
+KSU_SOURCE_ID := $KSU_SOURCE_ID
+EOF
+  # obj-y and no Kconfig entry: the kernel's config (/proc/config.gz) stays the stock one
+  printf '\nobj-y += kernelsu/\n' >> common/drivers/Makefile
+  # Kleaf appends -dirty when tracked files differ from HEAD (git status -uno): hide the edit
+  # from git so the release string stays the stock one (kernelsu/ is untracked)
+  git -C common update-index --assume-unchanged drivers/Makefile
+  echo "Cam version $((30000 + KSU_GIT_VERSION)), source id $KSU_SOURCE_ID"
+fi
+
+log "build (jobs $JOBS)"
+rm -rf dist
+# BUILD_NUMBER gives the -ab<bid> of the release string; the timestamp is the stock build's
+export BUILD_NUMBER
+BUILD_NUMBER=$(field google_bid)
+SOURCE_DATE_EPOCH=$(date -d "$(field build_timestamp)" +%s)
+export SOURCE_DATE_EPOCH
+# --config=stamp like Google's CI (android_ci); LTO and the rest come from gki_defconfig
+tools/bazel run --config=stamp --jobs="$JOBS" //common:kernel_aarch64_dist -- --destdir="$TREE/dist"
+
+log "module signing certificate"
+# The build signs with a key it makes up; the stock GKI modules in system_dlkm are signed with
+# Google's. Put Google's certificate (public, taken from the stock Image) where the build's
+# sits, so they verify as on the stock kernel and module protection works unchanged.
+python3 - dist/Image dist/System.map \
+  bazel-out/k8-fastbuild/bin/common/kernel_aarch64/certs/signing_key.x509 \
+  "$SRC/$(dirname "$(field manifest)")/module_cert.der" <<'PY'
+import sys
+image_path, map_path, ours_path, google_path = sys.argv[1:]
+syms = {}
+for line in open(map_path):
+    addr, _, name = line.split()[:3]
+    syms[name] = int(addr, 16)
+off = syms["system_certificate_list"] - syms["_text"]
+image = bytearray(open(image_path, "rb").read())
+ours = open(ours_path, "rb").read()
+google = open(google_path, "rb").read()
+if len(ours) != len(google):
+    sys.exit(f"certificate sizes differ: build {len(ours)}, Google {len(google)}")
+if image[off:off + len(ours)] != ours:
+    sys.exit("the build's certificate is not at system_certificate_list")
+image[off:off + len(google)] = google
+open(image_path, "wb").write(image)
+print(f"Google's certificate at Image offset {off:#x}")
+PY
+
+log "check"
+BANNER=$(grep -aoE 'Linux version [[:print:]]+UTC [0-9]{4}' dist/Image | head -1)
+if [ "$BANNER" != "$VERSION" ]; then
+  printf 'kernel version differs from the stock ROM\n  want: %s\n  got:  %s\n' "$VERSION" "$BANNER"
+  exit 1
+fi
+echo "version matches the stock ROM"
+STOCK="$OUT/$TARGET-stock"
+GOOGLE="$OUT/google-$(field google_bid)"
+if [ -f "$STOCK/config" ]; then
+  common/scripts/extract-ikconfig dist/Image > dist/ikconfig
+  diff -u "$STOCK/config" dist/ikconfig || { echo "kernel config differs from the stock ROM"; exit 1; }
+  echo "config matches the stock ROM"
+fi
+if [ -f "$GOOGLE/vmlinux.symvers" ]; then
+  cmp "$GOOGLE/vmlinux.symvers" dist/vmlinux.symvers || { echo "module CRCs differ from Google's build"; exit 1; }
+  echo "vmlinux.symvers matches Google's build"
+fi
+if [ "$NO_KSU" = 1 ]; then
+  if [ -f "$GOOGLE/Image" ]; then
+    # only the 20-byte GNU build-id may differ: it hashes the build's own signing key
+    DIFF=$( (cmp -l "$GOOGLE/Image" dist/Image || true) | wc -l)
+    echo "Image differs from Google's in $DIFF bytes"
+    [ "$DIFF" -le 20 ] || { echo "more than the build-id differs"; exit 1; }
+  fi
+  exit 0
+fi
+grep -aq "camd" dist/Image || { echo "Cam is missing from the Image"; exit 1; }
+[ "$IMAGE_ONLY" = 1 ] && exit 0
+
+log "pack"
+KSU_VERSION=$((30000 + KSU_GIT_VERSION))
+STOCK_BOOT="$STOCK/boot_b.img"
+[ -f "$STOCK_BOOT" ] || { echo "missing $STOCK_BOOT (dd of the stock boot partition)"; exit 1; }
+[ "$(sha256sum "$STOCK_BOOT" | cut -d' ' -f1)" = "$(field stock_boot_sha256)" ] ||
+  { echo "$STOCK_BOOT is not the stock boot partition"; exit 1; }
+IMG="$OUT/cam-gki-$TARGET-$KSU_VERSION.img"
+python3 "$SRC/gki/pack_boot.py" --stock "$STOCK_BOOT" --kernel dist/Image --out "$IMG"
+python3 - "$TARGETS" "$TARGET" "$IMG" "$KSU_VERSION" <<'PY'
+import hashlib, json, sys
+targets, target, img, ksu = sys.argv[1:]
+t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
+info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
+info.update(target=target, ksu_version=int(ksu),
+            sha256=hashlib.sha256(open(img, "rb").read()).hexdigest())
+json.dump(info, open(img + ".json", "w"), indent=2)
+print(f"{img}\nsha256 {info['sha256']}")
+PY

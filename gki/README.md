@@ -56,3 +56,15 @@ caminit skips loading `camsu.ko` when Cam is already in the kernel. The stock (u
 
 If a flashed kernel does not boot: `fastboot flash boot_b gki/out/y700g5-088-stock/boot_b.img`
 (USB cable). Try a new build with `fastboot boot <img>` first: it does not write anything.
+
+## From the Manager
+
+Each `cam-v*` release carries `gki-<target>-<version>.Image.xz` and `.json` (built by
+`.github/workflows/build-gki.yml` with `build.sh --image-only`, which writes them to `gki/out/`).
+The Manager's Install page offers its own version's kernel when the `.json` matches the device,
+ROM and stock kernel, and runs
+
+    camd gki install-kernel <image.xz> --info <json>
+
+which packs the kernel into the kept stock boot (`gki_pack.rs`, the same bytes as
+`pack_boot.py`) and writes it as `flash` does. Uninstalling runs `camd gki restore`.

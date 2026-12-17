@@ -55,6 +55,7 @@ Cam Kernel SU is a fork of KernelSU: a kernel-based root solution for Android wi
 - Besides the LKM, Cam builds a GKI boot image with Cam built in for the TB323FU ROMs in `gki/targets.json` (row 106 of `docs/CAM_CHANGES.md`, `gki/README.md`). The kernel must stay the stock one: `bash gki/build.sh <target>` (WSL, ~24 GB tree in `~/gki-build`) stops unless `/proc/version`, the config and `vmlinux.symvers` match the stock ROM; `--no-ksu` checks the toolchain against Google's own Image.
 - It builds what is committed (version and source id of HEAD, like the LKM): commit `kernel/` changes first. `python -X utf8 -m unittest discover -s gki -p 'test_*.py'` tests the boot packer.
 - Try a new image with `fastboot boot` (writes nothing) before `camd gki flash`; `camd gki restore` puts the stock boot back.
+- Users install it from the Manager's Install page, no AnyKernel3 zip (row 107): each release attaches `gki-<target>-<version>.Image.xz` + `.json` (`build-gki.yml`, `build.sh --image-only`) and the Manager runs `camd gki install-kernel` (`gki_pack.rs` packs the same bytes as `pack_boot.py`). The `init_boot` keeps the LKM patch, so uninstalling (`gki restore`) brings the LKM back.
 
 ### Userspace Rust (`userspace/camd`, `userspace/caminit`)
 

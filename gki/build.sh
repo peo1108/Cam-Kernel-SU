@@ -5,7 +5,8 @@
 #
 #   --no-ksu      build the untouched Google tree (checks the toolchain reproduces the stock Image)
 #   --sync-only   only sync the tree
-#   --image-only  build and check, do not pack a boot image (CI has no stock boot partition)
+#   --image-only  build, check and write the release files (gki-<target>-<ver>.Image.xz + .json),
+#                 do not pack a boot image (CI has no stock boot partition)
 #
 # Environment:
 #   WORK  kernel trees (default ~/gki-build), one per target
@@ -150,16 +151,22 @@ if [ "$BANNER" != "$VERSION" ]; then
 fi
 echo "version matches the stock ROM"
 STOCK="$OUT/$TARGET-stock"
+# The ROM's kernel is Google's build (stock_kernel_sha256): its Image and vmlinux.symvers from
+# ci.android.com are the reference, here and in CI, which has no copy of the device.
 GOOGLE="$OUT/google-$(field google_bid)"
-if [ -f "$STOCK/config" ]; then
-  common/scripts/extract-ikconfig dist/Image > dist/ikconfig
-  diff -u "$STOCK/config" dist/ikconfig || { echo "kernel config differs from the stock ROM"; exit 1; }
-  echo "config matches the stock ROM"
-fi
-if [ -f "$GOOGLE/vmlinux.symvers" ]; then
-  cmp "$GOOGLE/vmlinux.symvers" dist/vmlinux.symvers || { echo "module CRCs differ from Google's build"; exit 1; }
-  echo "vmlinux.symvers matches Google's build"
-fi
+mkdir -p "$GOOGLE"
+for f in Image vmlinux.symvers; do
+  [ -s "$GOOGLE/$f" ] || curl -fsSL --retry 3 -o "$GOOGLE/$f" \
+    "https://ci.android.com/builds/submitted/$(field google_bid)/kernel_aarch64/latest/raw/$f"
+done
+[ "$(sha256sum "$GOOGLE/Image" | cut -d' ' -f1)" = "$(field stock_kernel_sha256)" ] ||
+  { echo "$GOOGLE/Image is not the ROM's kernel"; exit 1; }
+common/scripts/extract-ikconfig "$GOOGLE/Image" > dist/ikconfig.stock
+common/scripts/extract-ikconfig dist/Image > dist/ikconfig
+diff -u dist/ikconfig.stock dist/ikconfig || { echo "kernel config differs from the stock ROM"; exit 1; }
+echo "config matches the stock ROM"
+cmp "$GOOGLE/vmlinux.symvers" dist/vmlinux.symvers || { echo "module CRCs differ from Google's build"; exit 1; }
+echo "vmlinux.symvers matches Google's build"
 if [ "$NO_KSU" = 1 ]; then
   if [ -f "$GOOGLE/Image" ]; then
     # only the 20-byte GNU build-id may differ: it hashes the build's own signing key
@@ -170,10 +177,26 @@ if [ "$NO_KSU" = 1 ]; then
   exit 0
 fi
 grep -aq "camd" dist/Image || { echo "Cam is missing from the Image"; exit 1; }
+
+log "release files"
+# what the Manager downloads (camd gki install-kernel): the kernel and what it was built for
+KSU_VERSION=$((30000 + KSU_GIT_VERSION))
+mkdir -p "$OUT"
+BASE="$OUT/gki-$TARGET-$KSU_VERSION"
+xz -T0 -9 -c dist/Image > "$BASE.Image.xz"
+python3 - "$TARGETS" "$TARGET" dist/Image "$BASE.json" "$KSU_VERSION" "$KSU_SOURCE_ID" <<'PY'
+import hashlib, json, sys
+targets, target, image, out, ksu, source_id = sys.argv[1:]
+t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
+info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
+info.update(target=target, ksu_version=int(ksu), source_id=source_id,
+            kernel_sha256=hashlib.sha256(open(image, "rb").read()).hexdigest())
+json.dump(info, open(out, "w"), indent=2)
+PY
+ls -la "$BASE.Image.xz" "$BASE.json"
 [ "$IMAGE_ONLY" = 1 ] && exit 0
 
 log "pack"
-KSU_VERSION=$((30000 + KSU_GIT_VERSION))
 STOCK_BOOT="$STOCK/boot_b.img"
 [ -f "$STOCK_BOOT" ] || { echo "missing $STOCK_BOOT (dd of the stock boot partition)"; exit 1; }
 [ "$(sha256sum "$STOCK_BOOT" | cut -d' ' -f1)" = "$(field stock_boot_sha256)" ] ||

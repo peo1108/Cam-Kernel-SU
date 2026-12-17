@@ -5,6 +5,10 @@
 //! the stock boot partition the first time (`/data/adb/cam/gki/boot<slot>-stock.img`, never
 //! overwritten). `camd gki restore` writes that copy back: the LKM in init_boot loads again.
 //! At boot-completed, `check_after_boot` compares the running kernel with what was flashed.
+//!
+//! The Manager installs from a release instead: `camd gki install-kernel <Image.xz> --info <json>`
+//! (`gki-<target>-<version>.*`, built by CI) puts the kernel into the stock boot copy, never into
+//! the running boot partition, so updating one GKI over another starts from the stock image.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use anyhow::{Context, Result, bail};
@@ -20,6 +24,21 @@ pub struct GkiImageInfo {
     pub version: String,
     pub ksu_version: u32,
     pub sha256: String,
+    pub stock_boot_sha256: String,
+}
+
+/// `gki-<target>-<version>.json`, published with each release beside the kernel's `.Image.xz`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GkiKernelInfo {
+    pub target: String,
+    pub model: String,
+    pub rom: String,
+    pub release: String,
+    pub version: String,
+    pub ksu_version: u32,
+    pub source_id: String,
+    /// sha256 of the uncompressed Image
+    pub kernel_sha256: String,
     pub stock_boot_sha256: String,
 }
 
@@ -91,6 +110,46 @@ impl GkiImageInfo {
     }
 }
 
+impl GkiKernelInfo {
+    pub fn from_json(v: &Value) -> Result<Self> {
+        Ok(Self {
+            target: str_field(v, "target")?,
+            model: str_field(v, "model")?,
+            rom: str_field(v, "rom")?,
+            release: str_field(v, "release")?,
+            version: str_field(v, "version")?,
+            ksu_version: u32_field(v, "ksu_version")?,
+            source_id: str_field(v, "source_id")?,
+            kernel_sha256: str_field(v, "kernel_sha256")?,
+            stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
+        })
+    }
+}
+
+/// `gki_installed.json`: the Cam GKI kernel last written, for the Manager.
+pub fn installed_json(target: &str, ksu_version: u32, source_id: &str) -> Value {
+    json!({ "target": target, "ksu_version": ksu_version, "source_id": source_id })
+}
+
+/// Unpacks a release's `.Image.xz` (xz-utils, CRC64 check).
+pub fn unpack_xz(reader: impl std::io::Read) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    lzma_rust2::XzReader::new(std::io::BufReader::new(reader), false).read_to_end(&mut out)?;
+    Ok(out)
+}
+
+/// Refuses a kernel whose bytes are not the ones its `.json` describes.
+pub fn check_kernel(info: &GkiKernelInfo, kernel_sha256: &str) -> Result<()> {
+    if !kernel_sha256.eq_ignore_ascii_case(&info.kernel_sha256) {
+        bail!(
+            "kernel sha256 {kernel_sha256} differs from {} in its .json: download it again",
+            info.kernel_sha256
+        );
+    }
+    Ok(())
+}
+
 impl Pending {
     pub fn from_json(v: &Value) -> Result<Self> {
         Ok(Self {
@@ -121,30 +180,20 @@ impl CheckOutcome {
     }
 }
 
-/// Refuses an image built for another device, ROM or stock kernel.
-pub fn check_device(info: &GkiImageInfo, dev: &DeviceFacts) -> Result<()> {
-    if dev.model != info.model {
-        bail!(
-            "this image is for {}, this device is {}",
-            info.model,
-            dev.model
-        );
+/// Refuses a kernel built for another device, ROM or stock kernel.
+pub fn check_device(model: &str, rom: &str, release: &str, dev: &DeviceFacts) -> Result<()> {
+    if dev.model != model {
+        bail!("this kernel is for {model}, this device is {}", dev.model);
     }
-    if !dev
-        .display_id
-        .split('_')
-        .any(|part| part == info.rom.as_str())
-    {
+    if !dev.display_id.split('_').any(|part| part == rom) {
         bail!(
-            "this image is for ROM {}, this device runs {}",
-            info.rom,
+            "this kernel is for ROM {rom}, this device runs {}",
             dev.display_id
         );
     }
-    if dev.release != info.release {
+    if dev.release != release {
         bail!(
-            "this image keeps kernel {}, this device runs {}",
-            info.release,
+            "this kernel keeps kernel {release}, this device runs {}",
             dev.release
         );
     }
@@ -225,7 +274,7 @@ pub fn evaluate_boot(pending: &Pending, running: &RunningKernel) -> CheckOutcome
 }
 
 #[cfg(target_os = "android")]
-pub use device::{check_after_boot, flash, restore, status};
+pub use device::{check_after_boot, flash, install_kernel, restore, status};
 
 #[cfg(target_os = "android")]
 mod device {
@@ -238,8 +287,9 @@ mod device {
     use serde_json::{Value, json};
 
     use super::{
-        BackupAction, DeviceFacts, GkiImageInfo, Pending, RunningKernel, backup_file_name,
-        check_device, check_image, evaluate_boot, plan_backup,
+        BackupAction, DeviceFacts, GkiImageInfo, GkiKernelInfo, Pending, RunningKernel,
+        backup_file_name, check_device, check_image, check_kernel, evaluate_boot, installed_json,
+        plan_backup, unpack_xz,
     };
     use crate::{defs, supercalls, utils};
 
@@ -298,41 +348,63 @@ mod device {
         Ok(())
     }
 
+    /// The stock boot partition: the copy kept by the first flash, or the partition itself
+    /// when it is still stock (then copied, once).
+    fn stock_boot(slot: &str, current: &[u8], stock_sha256: &str) -> Result<Vec<u8>> {
+        let backup = backup_path(slot);
+        match plan_backup(backup.exists(), &sha256::digest(current), stock_sha256)? {
+            BackupAction::Keep => {
+                let data = fs::read(&backup)?;
+                if !sha256::digest(data.as_slice()).eq_ignore_ascii_case(stock_sha256) {
+                    bail!(
+                        "{} is not the stock boot this kernel was built for",
+                        backup.display()
+                    );
+                }
+                println!("- stock boot{slot}: kept copy {}", backup.display());
+                Ok(data)
+            }
+            BackupAction::Create => {
+                fs::create_dir_all(defs::GKI_DIR)?;
+                let tmp = backup.with_extension("tmp");
+                fs::write(&tmp, current)?;
+                fs::rename(&tmp, &backup)?;
+                println!("- stock boot{slot} kept at {}", backup.display());
+                Ok(current.to_vec())
+            }
+        }
+    }
+
+    fn write_boot(slot: &str, image: &[u8], pending: &Pending, installed: &Value) -> Result<()> {
+        println!("- writing boot{slot}");
+        write_partition(&boot_partition(slot), image)?;
+        write_json(defs::GKI_PENDING_PATH, &pending.to_json())?;
+        write_json(defs::GKI_INSTALLED_PATH, installed)?;
+        let _ = fs::remove_file(defs::GKI_CHECK_PATH);
+        println!(
+            "- {} (Cam {}) written to boot{slot}; reboot to run it",
+            pending.target, pending.ksu_version
+        );
+        Ok(())
+    }
+
     pub fn flash(image: &Path) -> Result<()> {
         let info_path = PathBuf::from(format!("{}.json", image.display()));
         let info = GkiImageInfo::from_json(&read_json(&info_path)?)?;
-        check_device(&info, &device_facts()?)?;
+        check_device(&info.model, &info.rom, &info.release, &device_facts()?)?;
         let data = fs::read(image).with_context(|| format!("read {}", image.display()))?;
         check_image(&info, &sha256::digest(data.as_slice()))?;
 
         let slot = slot();
-        let dev = boot_partition(&slot);
-        let current = fs::read(&dev).with_context(|| format!("read {}", dev.display()))?;
+        let current = fs::read(boot_partition(&slot))?;
         if current.len() != data.len() {
             bail!(
-                "{} is {} bytes, the image {} bytes",
-                dev.display(),
+                "boot{slot} is {} bytes, the image {} bytes",
                 current.len(),
                 data.len()
             );
         }
-        let backup = backup_path(&slot);
-        match plan_backup(
-            backup.exists(),
-            &sha256::digest(current.as_slice()),
-            &info.stock_boot_sha256,
-        )? {
-            BackupAction::Keep => info!("gki: stock boot copy kept at {}", backup.display()),
-            BackupAction::Create => {
-                fs::create_dir_all(defs::GKI_DIR)?;
-                let tmp = backup.with_extension("tmp");
-                fs::write(&tmp, &current)?;
-                fs::rename(&tmp, &backup)?;
-                println!("stock boot{slot} kept at {}", backup.display());
-            }
-        }
-
-        write_partition(&dev, &data)?;
+        stock_boot(&slot, &current, &info.stock_boot_sha256)?;
         let pending = Pending {
             target: info.target.clone(),
             slot: slot.clone(),
@@ -341,13 +413,44 @@ mod device {
             ksu_version: info.ksu_version,
             sha256: info.sha256.clone(),
         };
-        write_json(defs::GKI_PENDING_PATH, &pending.to_json())?;
-        let _ = fs::remove_file(defs::GKI_CHECK_PATH);
-        println!(
-            "{} (Cam {}) written to boot{slot}; reboot to run it",
-            info.target, info.ksu_version
-        );
-        Ok(())
+        let source_id = supercalls::get_source_id().unwrap_or_default();
+        write_boot(
+            &slot,
+            &data,
+            &pending,
+            &installed_json(&info.target, info.ksu_version, &source_id),
+        )
+    }
+
+    /// `gki-<target>-<version>.Image.xz` + `.json` from a release (the Manager downloads them).
+    pub fn install_kernel(image_xz: &Path, info_path: &Path) -> Result<()> {
+        let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
+        println!("- {} for Cam {}", info.target, info.ksu_version);
+        check_device(&info.model, &info.rom, &info.release, &device_facts()?)?;
+        let file =
+            fs::File::open(image_xz).with_context(|| format!("open {}", image_xz.display()))?;
+        let kernel = unpack_xz(file).with_context(|| format!("unpack {}", image_xz.display()))?;
+        check_kernel(&info, &sha256::digest(kernel.as_slice()))?;
+        println!("- kernel unpacked, sha256 matches");
+
+        let slot = slot();
+        let current = fs::read(boot_partition(&slot))?;
+        let stock = stock_boot(&slot, &current, &info.stock_boot_sha256)?;
+        let image = crate::gki_pack::pack(&stock, &kernel)?;
+        let pending = Pending {
+            target: info.target.clone(),
+            slot: slot.clone(),
+            release: info.release.clone(),
+            version: info.version.clone(),
+            ksu_version: info.ksu_version,
+            sha256: sha256::digest(image.as_slice()),
+        };
+        write_boot(
+            &slot,
+            &image,
+            &pending,
+            &installed_json(&info.target, info.ksu_version, &info.source_id),
+        )
     }
 
     pub fn restore() -> Result<()> {
@@ -357,10 +460,12 @@ mod device {
             bail!("no stock boot copy at {}", backup.display());
         }
         let data = fs::read(&backup)?;
+        println!("- writing the stock boot{slot}");
         write_partition(&boot_partition(&slot), &data)?;
         let _ = fs::remove_file(defs::GKI_PENDING_PATH);
         let _ = fs::remove_file(defs::GKI_CHECK_PATH);
-        println!("stock boot{slot} written back; reboot to load Cam as an LKM");
+        let _ = fs::remove_file(defs::GKI_INSTALLED_PATH);
+        println!("- stock boot{slot} written back; reboot to load Cam as an LKM");
         Ok(())
     }
 
@@ -373,6 +478,8 @@ mod device {
             "release": kernel_release().unwrap_or_default(),
             "slot": slot,
             "stock_backup": backup_path(&slot).exists(),
+            "source_id": supercalls::get_source_id().unwrap_or_default(),
+            "installed": read(defs::GKI_INSTALLED_PATH),
             "pending": read(defs::GKI_PENDING_PATH),
             "check": read(defs::GKI_CHECK_PATH),
         });
@@ -464,6 +571,84 @@ mod tests {
         }
     }
 
+    fn check_device_info(i: &GkiImageInfo, dev: &DeviceFacts) -> Result<()> {
+        check_device(&i.model, &i.rom, &i.release, dev)
+    }
+
+    fn kernel_info() -> GkiKernelInfo {
+        GkiKernelInfo {
+            target: "y700g5-088".into(),
+            model: "TB323FU".into(),
+            rom: "2.0.12.088".into(),
+            release: RELEASE.into(),
+            version: VERSION.into(),
+            ksu_version: 33390,
+            source_id: "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c".into(),
+            kernel_sha256: "cd".repeat(32),
+            stock_boot_sha256: STOCK.into(),
+        }
+    }
+
+    #[test]
+    fn kernel_info_reads_ci_json() {
+        // gki-<target>-<version>.json as gki/build.sh --image-only writes it
+        let v: Value = serde_json::from_str(&format!(
+            r#"{{"target": "y700g5-088", "model": "TB323FU", "rom": "2.0.12.088",
+               "release": "{RELEASE}", "version": "{VERSION}", "ksu_version": 33390,
+               "source_id": "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c",
+               "kernel_sha256": "{}", "stock_boot_sha256": "{STOCK}"}}"#,
+            "cd".repeat(32)
+        ))
+        .unwrap();
+        assert_eq!(GkiKernelInfo::from_json(&v).unwrap(), kernel_info());
+        assert!(GkiKernelInfo::from_json(&json!({"target": "y700g5-088"})).is_err());
+    }
+
+    #[test]
+    fn refuses_kernel_sha_mismatch() {
+        assert!(check_kernel(&kernel_info(), &"ab".repeat(32)).is_err());
+        check_kernel(&kernel_info(), &"CD".repeat(32)).unwrap();
+    }
+
+    #[test]
+    fn install_uses_stock_copy() {
+        // an update over a GKI boot: the partition is not stock, the copy is used
+        assert_eq!(
+            plan_backup(true, &"ee".repeat(32), STOCK).unwrap(),
+            BackupAction::Keep
+        );
+    }
+
+    #[test]
+    fn install_first_time_needs_stock_partition() {
+        assert!(plan_backup(false, &"ee".repeat(32), STOCK).is_err());
+    }
+
+    #[test]
+    fn unpacks_xz_utils_output() {
+        // printf "cam gki kernel" | xz -9
+        const XZ: &[u8] = &[
+            0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x04, 0xe6, 0xd6, 0xb4, 0x46, 0x04, 0xc0,
+            0x12, 0x0e, 0x21, 0x01, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x54, 0x51, 0x44, 0xbe, 0x01, 0x00, 0x0d, 0x63, 0x61, 0x6d, 0x20, 0x67, 0x6b, 0x69,
+            0x20, 0x6b, 0x65, 0x72, 0x6e, 0x65, 0x6c, 0x00, 0x00, 0x00, 0x62, 0xc3, 0x61, 0x51,
+            0xf9, 0x86, 0x74, 0xde, 0x00, 0x01, 0x2e, 0x0e, 0x00, 0x91, 0x39, 0xcc, 0x1f, 0xb6,
+            0xf3, 0x7d, 0x01, 0x00, 0x00, 0x00, 0x00, 0x04, 0x59, 0x5a,
+        ];
+        assert_eq!(unpack_xz(XZ).unwrap(), b"cam gki kernel");
+        let mut broken = XZ.to_vec();
+        broken[40] ^= 0xff;
+        assert!(unpack_xz(broken.as_slice()).is_err());
+    }
+
+    #[test]
+    fn installed_json_fields() {
+        let v = installed_json("y700g5-088", 33390, "abc");
+        assert_eq!(v["target"], "y700g5-088");
+        assert_eq!(v["ksu_version"], 33390);
+        assert_eq!(v["source_id"], "abc");
+    }
+
     #[test]
     fn reads_build_sh_json() {
         // the .img.json gki/build.sh writes
@@ -485,7 +670,7 @@ mod tests {
 
     #[test]
     fn accepts_matching_device() {
-        check_device(&info(), &device()).unwrap();
+        check_device_info(&info(), &device()).unwrap();
     }
 
     #[test]
@@ -494,7 +679,7 @@ mod tests {
             model: "TB322FC".into(),
             ..device()
         };
-        assert!(check_device(&info(), &dev).is_err());
+        assert!(check_device_info(&info(), &dev).is_err());
     }
 
     #[test]
@@ -503,13 +688,13 @@ mod tests {
             display_id: "TB323FU_CN_OPEN_USER_Q00020.0_A16_ZUXOS_2.0.12.043_ST_260610".into(),
             ..device()
         };
-        assert!(check_device(&info(), &dev).is_err());
+        assert!(check_device_info(&info(), &dev).is_err());
         // a ROM id that only contains the wanted one is another ROM
         let dev = DeviceFacts {
             display_id: "TB323FU_ZUXOS_12.0.12.0880_ST".into(),
             ..device()
         };
-        assert!(check_device(&info(), &dev).is_err());
+        assert!(check_device_info(&info(), &dev).is_err());
     }
 
     #[test]
@@ -518,7 +703,7 @@ mod tests {
             release: "6.12.38-android16-5-gdeadbeef-ab14000000-4k".into(),
             ..device()
         };
-        assert!(check_device(&info(), &dev).is_err());
+        assert!(check_device_info(&info(), &dev).is_err());
     }
 
     #[test]

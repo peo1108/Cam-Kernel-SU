@@ -12,7 +12,7 @@ use anyhow::{Result, bail};
 const PAGE: usize = 4096;
 const FOOTER_SIZE: usize = 64;
 
-fn pad(n: usize) -> usize {
+const fn pad(n: usize) -> usize {
     n.div_ceil(PAGE) * PAGE
 }
 

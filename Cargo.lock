@@ -280,6 +280,7 @@ dependencies = [
  "jwalk",
  "libc",
  "log",
+ "lzma-rust2 0.16.5",
  "memmap2",
  "nom 8.0.0",
  "prop-rs-android",

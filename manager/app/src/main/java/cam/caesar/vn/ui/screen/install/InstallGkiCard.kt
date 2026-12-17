@@ -14,7 +14,7 @@ import cam.caesar.vn.ui.component.miuix.WarningCard
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
 /**
- * Root type on the Y700 Gen5: install Cam's GKI kernel over the LKM, update it, or go back to the
+ * Root type on the Y700 Gen5 and Y900: install Cam's GKI kernel over the LKM, update it, or go back to the
  * LKM (gki/, docs/superpowers/specs/2026-12-17-gki-manager-install-design.md).
  */
 @Composable

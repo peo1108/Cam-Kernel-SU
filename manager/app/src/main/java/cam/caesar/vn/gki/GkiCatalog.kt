@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * GKI kernels with Cam built in, published with each cam-v* release for the Y700 Gen5 ROMs in
+ * GKI kernels with Cam built in, published with each cam-v* release for the Y700 Gen5 and Y900 ROMs in
  * gki/targets.json: gki-<target>-<version>.Image.xz (the kernel) and gki-<target>-<version>.json
  * (what it was built for). The Manager picks the build of its own version (else the newest older
  * one), reads its .json, and offers it only when the device, ROM and stock kernel match.

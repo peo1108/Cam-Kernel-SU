@@ -39,7 +39,7 @@ data class HomeUiState(
     val bootGuard: BootGuardStatus = BootGuardStatus.Empty,
     /** null without root: the card is not shown */
     val hiding: HidingSummary? = null,
-    /** Cam's GKI kernel for this device (Y700 Gen5, gki/); null without root or camd gki */
+    /** Cam's GKI kernel for this device (Y700 Gen5, Y900; gki/); null without root or camd gki */
     val gki: GkiChoices? = null,
 ) {
     val showBootGuardNotice: Boolean

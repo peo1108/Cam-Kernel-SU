@@ -26,7 +26,7 @@ internal data class InstallUiState(
     val blockModulesEnabled: Boolean,
     val blockModules: String,
     val blockModulesValid: Boolean,
-    /** GKI choices for this device (Y700 Gen5), or null while loading or without camd gki */
+    /** GKI choices for this device (Y700 Gen5, Y900), or null while loading or without camd gki */
     val gki: GkiChoices? = null,
 )
 

@@ -106,7 +106,7 @@ sealed class FlashIt : Parcelable {
     @Parcelize
     data object FlashUninstall : FlashIt()
 
-    /** A GKI kernel from the release feed over the stock boot (Y700 Gen5, gki/). */
+    /** A GKI kernel from the release feed over the stock boot (Y700 Gen5, Y900; gki/). */
     @Parcelize
     data class InstallGki(
         val imageUrl: String,

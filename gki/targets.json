@@ -34,6 +34,20 @@
       "stock_kernel_sha256": "c77d542d1620dc3d2fb94e1eaecc7384fb1884615e6d03f5a7b6a9c525fe335d",
       "stock_boot_sha256": "f83604375fe2398c09f489fb2b2a8e566a879fb025f0bce59d3dda7c2e9495dd",
       "stock_init_boot_sha256": "14f5920ff67de5c53d3436949644d5d6d5d49e74b475d34a9670a197bc85e224"
+    },
+    {
+      "id": "y900g4-026",
+      "model": "TB522FU",
+      "rom": "2.0.15.026",
+      "manifest": "gki/y900g4-026/manifest.xml",
+      "manifest_branch": "common-android15-6.6-2025-10",
+      "google_bid": "14350911",
+      "build_timestamp": "Wed Oct 29 03:52:55 UTC 2025",
+      "release": "6.6.102-android15-8-gab8eb70a71b8-ab14350911-4k",
+      "version": "Linux version 6.6.102-android15-8-gab8eb70a71b8-ab14350911-4k (kleaf@build-host) (Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5), LLD 18.0.0) #1 SMP PREEMPT Wed Oct 29 03:52:55 UTC 2025",
+      "stock_kernel_sha256": "a56ce8776a134b6ebf5bf0cfc67aabd56fabc41a961790dc16ee4770733770bc",
+      "stock_boot_sha256": "0506bd9df9d4abd166b878aeac90d9dc65aacb496343afcc31f5a6000027878a",
+      "stock_init_boot_sha256": "1fdfb1afaf46ebc3c28f7d667781c47393437c1c38089311c19e10b2a2846f70"
     }
   ]
 }

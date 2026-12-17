@@ -97,7 +97,7 @@ fun InstallScreen() {
     val customAvbKey by produceState(initialValue = false, rootAvailable) {
         value = rootAvailable && withContext(Dispatchers.IO) { isCustomAvbKey() }
     }
-    // Y700 Gen5: a GKI kernel with Cam built in, from the release feed (gki/)
+    // Y700 Gen5, Y900: a GKI kernel with Cam built in, from the release feed (gki/)
     val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable) {
         value = if (rootAvailable) GkiRepository.choices() else null
     }

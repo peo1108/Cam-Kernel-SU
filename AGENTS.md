@@ -20,6 +20,7 @@ Cam Kernel SU is a fork of KernelSU: a kernel-based root solution for Android wi
 /userspace/camd/              # Userspace daemon - Rust binary for userspace-kernel communication
 /userspace/caminit/           # Early init helper that loads the LKM - Rust binary
 /manager/                     # Android manager app - Kotlin/Jetpack Compose UI (Miuix glass only)
+/gki/                         # GKI boot images with Cam built in for Y700 Gen5 (build.sh, targets.json)
 /modules/                     # Cam module library source list (published to the module-repo branch)
 /docs/                        # CAM_CHANGES.md (fork notes, merge guide), translated READMEs, plans
 /website/                     # KernelSU's documentation website - VitePress (kept for merges, not deployed)
@@ -48,6 +49,12 @@ Cam Kernel SU is a fork of KernelSU: a kernel-based root solution for Android wi
 - If you alter IOCTLs or profiles, update the corresponding wrappers in camd (`supercalls.rs`) and Manager JNI (`manager/app/src/main/cpp/ksu.cc`).
 - Host tests for Cam's own kernel logic (`policy/pkg_tracker.c`: seed, Manager pin and its signature and appid check; `policy/pkg_xml.c`; the context parsing of `feature/selinux_hide.c`, built from the module source by `tests/extract_fn.awk`): `make -C kernel/tests` on Linux/WSL (ASan + UBSan; 32 + 18 on 2026-11-08). `make check-format` covers `kernel/tests` too.
 - `feature/selinux_hide.c` hooks must refuse before doing extra work (permission check first): apps time these paths (Duck Detector's `attr/current` probe; section 12 of `docs/CAM_CHANGES.md`).
+
+### GKI kernel for Y700 Gen5 (`gki/`)
+
+- Besides the LKM, Cam builds a GKI boot image with Cam built in for the TB323FU ROMs in `gki/targets.json` (row 106 of `docs/CAM_CHANGES.md`, `gki/README.md`). The kernel must stay the stock one: `bash gki/build.sh <target>` (WSL, ~24 GB tree in `~/gki-build`) stops unless `/proc/version`, the config and `vmlinux.symvers` match the stock ROM; `--no-ksu` checks the toolchain against Google's own Image.
+- It builds what is committed (version and source id of HEAD, like the LKM): commit `kernel/` changes first. `python -X utf8 -m unittest discover -s gki -p 'test_*.py'` tests the boot packer.
+- Try a new image with `fastboot boot` (writes nothing) before `camd gki flash`; `camd gki restore` puts the stock boot back.
 
 ### Userspace Rust (`userspace/camd`, `userspace/caminit`)
 

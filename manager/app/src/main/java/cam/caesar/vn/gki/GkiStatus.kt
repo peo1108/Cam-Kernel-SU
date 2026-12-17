@@ -8,7 +8,7 @@ import org.json.JSONObject
  */
 
 /** gki_installed.json: the Cam GKI kernel last written to boot. */
-data class GkiInstalled(val target: String, val ksuVersion: Long, val sourceId: String)
+data class GkiInstalled(val target: String, val camVersion: Long, val sourceId: String)
 
 /** gki_check.json: how the first boot after the flash went. */
 data class GkiCheck(val target: String, val ok: Boolean, val problems: List<String>)
@@ -31,7 +31,7 @@ data class GkiStatus(
 fun parseGkiStatus(json: String): GkiStatus? = runCatching {
     val o = JSONObject(json)
     val installed = o.optJSONObject("installed")?.let {
-        GkiInstalled(it.getString("target"), it.getLong("ksu_version"), it.getString("source_id"))
+        GkiInstalled(it.getString("target"), it.getLong("cam_version"), it.getString("source_id"))
     }
     val check = o.optJSONObject("check")?.let { c ->
         val problems = c.optJSONArray("problems")

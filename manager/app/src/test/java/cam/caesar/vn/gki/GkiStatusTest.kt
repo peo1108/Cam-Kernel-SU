@@ -30,7 +30,7 @@ class GkiStatusTest {
           "slot": "_b",
           "stock_backup": true,
           "source_id": "$sourceId",
-          "installed": {"target": "y700g5-088", "ksu_version": 33391, "source_id": "bbbb"},
+          "installed": {"target": "y700g5-088", "cam_version": 33391, "source_id": "bbbb"},
           "pending": $pending,
           "check": $check
         }

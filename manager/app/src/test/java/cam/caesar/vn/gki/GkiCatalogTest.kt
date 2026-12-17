@@ -46,7 +46,7 @@ class GkiCatalogTest {
         assertEquals(1, builds.size)
         val b = builds[0]
         assertEquals("y700g5-088", b.target)
-        assertEquals(33390L, b.ksuVersion)
+        assertEquals(33390L, b.camVersion)
         assertEquals("gki-y700g5-088-33390.Image.xz", b.imageName)
         assertEquals("ab12", b.imageSha256)
         assertEquals("https://caesarvn.xyz/dl/x/gki-y700g5-088-33390.json", b.infoUrl)
@@ -80,7 +80,7 @@ class GkiCatalogTest {
             release("cam-v1.2.7", *gki("y700g5-088", 33380)),
             release("cam-v1.2.8", *gki("y700g5-088", 33390)),
         ))
-        assertEquals(33390L, pickPerTarget(builds, 33390).single().ksuVersion)
+        assertEquals(33390L, pickPerTarget(builds, 33390).single().camVersion)
     }
 
     @Test
@@ -90,7 +90,7 @@ class GkiCatalogTest {
             release("cam-v1.2.7", *gki("y700g5-088", 33380)),
             release("cam-v1.2.9", *gki("y700g5-088", 33400)),
         ))
-        assertEquals(33380L, pickPerTarget(builds, 33390).single().ksuVersion)
+        assertEquals(33380L, pickPerTarget(builds, 33390).single().camVersion)
         assertTrue(pickPerTarget(builds, 33360).isEmpty())
     }
 
@@ -103,7 +103,7 @@ class GkiCatalogTest {
     @Test
     fun readsInfoJson() {
         val json = """{"target": "y700g5-088", "model": "TB323FU", "rom": "2.0.12.088",
-            "release": "$release088", "version": "Linux version ...", "ksu_version": 33390,
+            "release": "$release088", "version": "Linux version ...", "cam_version": 33390,
             "source_id": "abc", "kernel_sha256": "cd", "stock_boot_sha256": "ef"}"""
         assertEquals(info, parseGkiKernelInfo(json))
         assertNull(parseGkiKernelInfo("""{"target": "y700g5-088"}"""))

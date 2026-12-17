@@ -55,14 +55,14 @@ internal fun GkiCard(
         if (gki.canInstall && offer != null) {
             BasicComponent(
                 title = stringResource(R.string.gki_install),
-                summary = stringResource(R.string.gki_install_summary, offer.info.ksuVersion, offer.info.rom),
+                summary = stringResource(R.string.gki_install_summary, offer.info.camVersion, offer.info.rom),
                 onClick = { installDialog.showConfirm(installTitle, installMessage) },
             )
         }
         if (gki.canUpdate && offer != null) {
             BasicComponent(
                 title = stringResource(R.string.gki_update),
-                summary = stringResource(R.string.gki_update_summary, offer.info.ksuVersion, offer.info.rom),
+                summary = stringResource(R.string.gki_update_summary, offer.info.camVersion, offer.info.rom),
                 onClick = { installDialog.showConfirm(installTitle, installMessage) },
             )
         }

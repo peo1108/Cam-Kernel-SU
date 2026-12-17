@@ -22,7 +22,7 @@ pub struct GkiImageInfo {
     pub rom: String,
     pub release: String,
     pub version: String,
-    pub ksu_version: u32,
+    pub cam_version: u32,
     pub sha256: String,
     pub stock_boot_sha256: String,
 }
@@ -35,7 +35,7 @@ pub struct GkiKernelInfo {
     pub rom: String,
     pub release: String,
     pub version: String,
-    pub ksu_version: u32,
+    pub cam_version: u32,
     pub source_id: String,
     /// sha256 of the uncompressed Image
     pub kernel_sha256: String,
@@ -60,7 +60,7 @@ pub struct Pending {
     pub slot: String,
     pub release: String,
     pub version: String,
-    pub ksu_version: u32,
+    pub cam_version: u32,
     pub sha256: String,
 }
 
@@ -78,7 +78,7 @@ pub struct RunningKernel {
     pub release: String,
     pub version: String,
     pub is_lkm: bool,
-    pub ksu_version: u32,
+    pub cam_version: u32,
 }
 
 fn str_field(v: &Value, key: &str) -> Result<String> {
@@ -103,7 +103,7 @@ impl GkiImageInfo {
             rom: str_field(v, "rom")?,
             release: str_field(v, "release")?,
             version: str_field(v, "version")?,
-            ksu_version: u32_field(v, "ksu_version")?,
+            cam_version: u32_field(v, "cam_version")?,
             sha256: str_field(v, "sha256")?,
             stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
         })
@@ -118,7 +118,7 @@ impl GkiKernelInfo {
             rom: str_field(v, "rom")?,
             release: str_field(v, "release")?,
             version: str_field(v, "version")?,
-            ksu_version: u32_field(v, "ksu_version")?,
+            cam_version: u32_field(v, "cam_version")?,
             source_id: str_field(v, "source_id")?,
             kernel_sha256: str_field(v, "kernel_sha256")?,
             stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
@@ -127,8 +127,8 @@ impl GkiKernelInfo {
 }
 
 /// `gki_installed.json`: the Cam GKI kernel last written, for the Manager.
-pub fn installed_json(target: &str, ksu_version: u32, source_id: &str) -> Value {
-    json!({ "target": target, "ksu_version": ksu_version, "source_id": source_id })
+pub fn installed_json(target: &str, cam_version: u32, source_id: &str) -> Value {
+    json!({ "target": target, "cam_version": cam_version, "source_id": source_id })
 }
 
 /// Unpacks a release's `.Image.xz` (xz-utils, CRC64 check).
@@ -157,7 +157,7 @@ impl Pending {
             slot: str_field(v, "slot")?,
             release: str_field(v, "release")?,
             version: str_field(v, "version")?,
-            ksu_version: u32_field(v, "ksu_version")?,
+            cam_version: u32_field(v, "cam_version")?,
             sha256: str_field(v, "sha256")?,
         })
     }
@@ -168,7 +168,7 @@ impl Pending {
             "slot": self.slot,
             "release": self.release,
             "version": self.version,
-            "ksu_version": self.ksu_version,
+            "cam_version": self.cam_version,
             "sha256": self.sha256,
         })
     }
@@ -260,10 +260,10 @@ pub fn evaluate_boot(pending: &Pending, running: &RunningKernel) -> CheckOutcome
     if running.is_lkm {
         problems.push("Cam runs as an LKM: the flashed kernel did not boot".to_string());
     }
-    if running.ksu_version != pending.ksu_version {
+    if running.cam_version != pending.cam_version {
         problems.push(format!(
             "Cam {} is running, {} was flashed",
-            running.ksu_version, pending.ksu_version
+            running.cam_version, pending.cam_version
         ));
     }
     CheckOutcome {
@@ -383,7 +383,7 @@ mod device {
         let _ = fs::remove_file(defs::GKI_CHECK_PATH);
         println!(
             "- {} (Cam {}) written to boot{slot}; reboot to run it",
-            pending.target, pending.ksu_version
+            pending.target, pending.cam_version
         );
         Ok(())
     }
@@ -410,7 +410,7 @@ mod device {
             slot: slot.clone(),
             release: info.release.clone(),
             version: info.version.clone(),
-            ksu_version: info.ksu_version,
+            cam_version: info.cam_version,
             sha256: info.sha256.clone(),
         };
         let source_id = supercalls::get_source_id().unwrap_or_default();
@@ -418,14 +418,14 @@ mod device {
             &slot,
             &data,
             &pending,
-            &installed_json(&info.target, info.ksu_version, &source_id),
+            &installed_json(&info.target, info.cam_version, &source_id),
         )
     }
 
     /// `gki-<target>-<version>.Image.xz` + `.json` from a release (the Manager downloads them).
     pub fn install_kernel(image_xz: &Path, info_path: &Path) -> Result<()> {
         let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
-        println!("- {} for Cam {}", info.target, info.ksu_version);
+        println!("- {} for Cam {}", info.target, info.cam_version);
         check_device(&info.model, &info.rom, &info.release, &device_facts()?)?;
         let file =
             fs::File::open(image_xz).with_context(|| format!("open {}", image_xz.display()))?;
@@ -442,14 +442,14 @@ mod device {
             slot: slot.clone(),
             release: info.release.clone(),
             version: info.version.clone(),
-            ksu_version: info.ksu_version,
+            cam_version: info.cam_version,
             sha256: sha256::digest(image.as_slice()),
         };
         write_boot(
             &slot,
             &image,
             &pending,
-            &installed_json(&info.target, info.ksu_version, &info.source_id),
+            &installed_json(&info.target, info.cam_version, &info.source_id),
         )
     }
 
@@ -504,7 +504,7 @@ mod device {
             release: kernel_release().unwrap_or_default(),
             version: fs::read_to_string("/proc/version").unwrap_or_default(),
             is_lkm: supercalls::is_lkm(),
-            ksu_version: supercalls::get_info().version,
+            cam_version: supercalls::get_info().version,
         };
         let outcome = evaluate_boot(&pending, &running);
         if outcome.ok {
@@ -537,7 +537,7 @@ mod tests {
             rom: "2.0.12.088".into(),
             release: RELEASE.into(),
             version: VERSION.into(),
-            ksu_version: 33383,
+            cam_version: 33383,
             sha256: "ab".repeat(32),
             stock_boot_sha256: STOCK.into(),
         }
@@ -557,7 +557,7 @@ mod tests {
             slot: "_b".into(),
             release: RELEASE.into(),
             version: VERSION.into(),
-            ksu_version: 33383,
+            cam_version: 33383,
             sha256: "ab".repeat(32),
         }
     }
@@ -567,7 +567,7 @@ mod tests {
             release: RELEASE.into(),
             version: format!("{VERSION}\n"),
             is_lkm: false,
-            ksu_version: 33383,
+            cam_version: 33383,
         }
     }
 
@@ -582,7 +582,7 @@ mod tests {
             rom: "2.0.12.088".into(),
             release: RELEASE.into(),
             version: VERSION.into(),
-            ksu_version: 33390,
+            cam_version: 33390,
             source_id: "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c".into(),
             kernel_sha256: "cd".repeat(32),
             stock_boot_sha256: STOCK.into(),
@@ -594,7 +594,7 @@ mod tests {
         // gki-<target>-<version>.json as gki/build.sh --image-only writes it
         let v: Value = serde_json::from_str(&format!(
             r#"{{"target": "y700g5-088", "model": "TB323FU", "rom": "2.0.12.088",
-               "release": "{RELEASE}", "version": "{VERSION}", "ksu_version": 33390,
+               "release": "{RELEASE}", "version": "{VERSION}", "cam_version": 33390,
                "source_id": "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c",
                "kernel_sha256": "{}", "stock_boot_sha256": "{STOCK}"}}"#,
             "cd".repeat(32)
@@ -645,7 +645,7 @@ mod tests {
     fn installed_json_fields() {
         let v = installed_json("y700g5-088", 33390, "abc");
         assert_eq!(v["target"], "y700g5-088");
-        assert_eq!(v["ksu_version"], 33390);
+        assert_eq!(v["cam_version"], 33390);
         assert_eq!(v["source_id"], "abc");
     }
 
@@ -655,7 +655,7 @@ mod tests {
         let v: Value = serde_json::from_str(&format!(
             r#"{{"model": "TB323FU", "rom": "2.0.12.088", "release": "{RELEASE}",
                "version": "{VERSION}", "stock_boot_sha256": "{STOCK}",
-               "target": "y700g5-088", "ksu_version": 33383, "sha256": "{}"}}"#,
+               "target": "y700g5-088", "cam_version": 33383, "sha256": "{}"}}"#,
             "ab".repeat(32)
         ))
         .unwrap();
@@ -765,7 +765,7 @@ mod tests {
     #[test]
     fn evaluate_boot_other_cam_version_is_failure() {
         let r = RunningKernel {
-            ksu_version: 33171,
+            cam_version: 33171,
             ..running()
         };
         assert!(!evaluate_boot(&pending(), &r).ok);

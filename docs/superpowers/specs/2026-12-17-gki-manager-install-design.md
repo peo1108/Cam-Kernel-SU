@@ -66,8 +66,8 @@ Tiếp theo: `docs/superpowers/specs/2026-12-17-gki-y700-design.md` (bước 1: 
 ### Manager
 
 - Đọc danh sách GKI từ assets của bản phát hành mới nhất mà tài khoản được tải (cùng `/api/ota/releases`):
-  `gki-<target>-<ksu_version>.Image.xz` + `gki-<target>-<ksu_version>.json`. Chọn target khớp máy; ưu tiên bản
-  có `ksu_version` = bản Manager đang chạy (cùng commit), nếu chưa có thì bản mới nhất ≤ bản Manager.
+  `gki-<target>-<cam_version>.Image.xz` + `gki-<target>-<cam_version>.json`. Chọn target khớp máy; ưu tiên bản
+  có `cam_version` = bản Manager đang chạy (cùng commit), nếu chưa có thì bản mới nhất ≤ bản Manager.
 - Tải bằng client có token (như cập nhật APK), lưu cache, chuyển cho camd qua root service.
 - Mọi lệnh kernel đi qua root service/`Cam` facade như hiện nay; lệnh camd qua `execCamd`.
 
@@ -75,7 +75,7 @@ Tiếp theo: `docs/superpowers/specs/2026-12-17-gki-y700-design.md` (bước 1: 
 
 - `release.yml`: build GKI cho mọi target trong `gki/targets.json` (job riêng, dùng `gki/build.sh --image-only`),
   đính kèm `Image.xz` + `.json` (sha256 của kernel giải nén, release, version, model, rom, `stock_boot_sha256`,
-  `ksu_version`, `source_id`). Build GKI hỏng → release dừng.
+  `cam_version`, `source_id`). Build GKI hỏng → release dừng.
 - Cổng trước khi mở cho khách: tải `Image` từ artifact, đóng ảnh bằng `pack_boot.py`, **`fastboot boot` trên
   tablet**, `device_smoke.sh` đạt. Ghi vào checklist phát hành (`docs/CAM_CHANGES.md` mục 8).
 

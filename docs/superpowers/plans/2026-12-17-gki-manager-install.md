@@ -15,7 +15,7 @@
 - Chỉ cài trong app; không zip AK3; không SFS; không tự flash ngầm; không OTA ROM / slot không hoạt động.
 - Ghép kernel luôn từ bản sao `boot` gốc `/data/adb/cam/gki/boot<slot>-stock.img`, không từ `boot` đang chạy.
 - `init_boot` giữ bản vá LKM: GKI → LKM tự im; gỡ GKI (ghi `boot` gốc) → LKM tự chạy.
-- Tên file phát hành: `gki-<target>-<ksu_version>.Image.xz`, `gki-<target>-<ksu_version>.json`; `.json` có `target, model, rom, release, version, ksu_version, source_id, kernel_sha256 (Image giải nén), stock_boot_sha256`.
+- Tên file phát hành: `gki-<target>-<cam_version>.Image.xz`, `gki-<target>-<cam_version>.json`; `.json` có `target, model, rom, release, version, cam_version, source_id, kernel_sha256 (Image giải nén), stock_boot_sha256`.
 - Mục GKI chỉ hiện khi model, ROM (một phần của `ro.build.display.id` tách theo `_`) và `uname -r` khớp một `.json`.
 - Lệnh kernel qua root service/`Cam` facade, lệnh camd qua `execCamd`; UI Miuix glass.
 - Commit trên `main`, add từng path.
@@ -47,7 +47,7 @@
 
 **Interfaces:**
 - Consumes `gki_pack::pack`.
-- Produces `GkiKernelInfo { target, model, rom, release, version, ksu_version, source_id, kernel_sha256, stock_boot_sha256 }::from_json`; `pub fn stock_copy_for_install(backup_exists, current_sha, stock_sha) -> Result<StockSource>` (`StockSource::Backup | Partition`); CLI `camd gki install-kernel <Image.xz> --info <json>`; `camd gki status` thêm `"installed": gki_installed.json` (`target, ksu_version, source_id`) và `"source_id"` đang chạy.
+- Produces `GkiKernelInfo { target, model, rom, release, version, cam_version, source_id, kernel_sha256, stock_boot_sha256 }::from_json`; `pub fn stock_copy_for_install(backup_exists, current_sha, stock_sha) -> Result<StockSource>` (`StockSource::Backup | Partition`); CLI `camd gki install-kernel <Image.xz> --info <json>`; `camd gki status` thêm `"installed": gki_installed.json` (`target, cam_version, source_id`) và `"source_id"` đang chạy.
 
 - [ ] Test: `kernel_info_reads_ci_json`, `refuses_kernel_sha_mismatch`, `install_uses_stock_copy` (có bản sao → `Backup` dù `boot` đang khác gốc), `install_first_time_needs_stock_partition` (không bản sao + `boot` khác gốc → lỗi).
 - [ ] Viết: giải nén xz, kiểm sha256, `check_device`, lấy `boot` gốc (bản sao hoặc phân vùng đúng sha → tạo bản sao), `pack`, ghi + đọc lại, `gki_pending.json`, `gki_installed.json`. `restore` xoá `gki_installed.json`.
@@ -67,7 +67,7 @@
 
 **Files:** Create `manager/app/src/main/java/cam/caesar/vn/gki/GkiCatalog.kt`, test `manager/app/src/test/java/cam/caesar/vn/gki/GkiCatalogTest.kt`.
 
-**Interfaces:** Produces `data class GkiBuild(target, ksuVersion: Long, sourceId, imageUrl, imageSha256?, infoUrl, release, rom, model)`; `fun parseGkiBuilds(releasesJson: String, includePrereleases: Boolean): List<GkiBuild>` (ghép cặp `.Image.xz`/`.json` theo tên; cần `.json` đã tải để biết model/rom/release → hàm `fun GkiBuild.withInfo(infoJson: String): GkiBuild`); `fun pickGkiBuild(builds, device: GkiDevice, managerVersion: Long): GkiBuild?`; `data class GkiDevice(model, displayId, release)`.
+**Interfaces:** Produces `data class GkiBuild(target, camVersion: Long, sourceId, imageUrl, imageSha256?, infoUrl, release, rom, model)`; `fun parseGkiBuilds(releasesJson: String, includePrereleases: Boolean): List<GkiBuild>` (ghép cặp `.Image.xz`/`.json` theo tên; cần `.json` đã tải để biết model/rom/release → hàm `fun GkiBuild.withInfo(infoJson: String): GkiBuild`); `fun pickGkiBuild(builds, device: GkiDevice, managerVersion: Long): GkiBuild?`; `data class GkiDevice(model, displayId, release)`.
 
 - [ ] Test: `pairsImageAndJson`, `skipsReleaseWithoutJson`, `matchesDevice`, `noMatchOnOtherRom`, `noMatchOnOtherRelease`, `prefersManagerVersion`, `fallsBackToNewestNotAboveManager`, `ignoresPrereleasesUnlessAsked`.
 - [ ] Viết; `./gradlew :app:testDebugUnitTest --tests '*GkiCatalogTest*'` đạt.

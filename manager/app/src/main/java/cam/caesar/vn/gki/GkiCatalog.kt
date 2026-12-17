@@ -14,7 +14,7 @@ import org.json.JSONObject
 /** One target's kernel in one release, from the release feed (UpdateInfo.kt's layout). */
 data class GkiBuild(
     val target: String,
-    val ksuVersion: Long,
+    val camVersion: Long,
     val imageName: String,
     val imageUrl: String,
     val imageSize: Long,
@@ -30,7 +30,7 @@ data class GkiKernelInfo(
     val model: String,
     val rom: String,
     val release: String,
-    val ksuVersion: Long,
+    val camVersion: Long,
     val sourceId: String,
 )
 
@@ -58,7 +58,7 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
             val info = byName[infoName] ?: continue
             out += GkiBuild(
                 target = target,
-                ksuVersion = version.toLong(),
+                camVersion = version.toLong(),
                 imageName = name,
                 imageUrl = asset.getString("browser_download_url"),
                 imageSize = asset.optLong("size"),
@@ -69,7 +69,7 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
             )
         }
     }
-    out.distinctBy { it.target to it.ksuVersion }
+    out.distinctBy { it.target to it.camVersion }
 }.getOrDefault(emptyList())
 
 /**
@@ -77,9 +77,9 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
  * the newest older one. Newer kernels than the Manager are never offered.
  */
 fun pickPerTarget(builds: List<GkiBuild>, managerVersion: Long): List<GkiBuild> =
-    builds.filter { it.ksuVersion <= managerVersion }
+    builds.filter { it.camVersion <= managerVersion }
         .groupBy { it.target }
-        .map { (_, list) -> list.maxBy { it.ksuVersion } }
+        .map { (_, list) -> list.maxBy { it.camVersion } }
 
 fun parseGkiKernelInfo(json: String): GkiKernelInfo? = runCatching {
     val o = JSONObject(json)
@@ -88,7 +88,7 @@ fun parseGkiKernelInfo(json: String): GkiKernelInfo? = runCatching {
         model = o.getString("model"),
         rom = o.getString("rom"),
         release = o.getString("release"),
-        ksuVersion = o.getLong("ksu_version"),
+        camVersion = o.getLong("cam_version"),
         sourceId = o.getString("source_id"),
     )
 }.getOrNull()

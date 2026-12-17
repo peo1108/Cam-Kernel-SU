@@ -91,7 +91,7 @@ if [ "$NO_KSU" = 0 ]; then
   mkdir -p "$KSU_DIR"
   git -C "$BARE" archive HEAD kernel uapi | tar -x -C "$KSU_DIR" --strip-components=0
   # flatten: kernel/* -> kernelsu/, uapi/ -> kernelsu/include/uapi (a symlink in git)
-  (cd "$KSU_DIR" && cp -r kernel/. . && rm -rf kernel tests include/uapi && mv uapi include/uapi)
+  (cd "$KSU_DIR" && cp -R kernel/. . && rm -rf kernel tests include/uapi && mv uapi include/uapi)
   cat > "$KSU_DIR/gki_version.mk" <<EOF
 # written by gki/build.sh: Bazel's sandbox has no .git
 CONFIG_KSU := y
@@ -189,7 +189,7 @@ import hashlib, json, sys
 targets, target, image, out, ksu, source_id = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
 info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
-info.update(target=target, ksu_version=int(ksu), source_id=source_id,
+info.update(target=target, cam_version=int(ksu), source_id=source_id,
             kernel_sha256=hashlib.sha256(open(image, "rb").read()).hexdigest())
 json.dump(info, open(out, "w"), indent=2)
 PY
@@ -208,7 +208,7 @@ import hashlib, json, sys
 targets, target, img, ksu = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
 info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
-info.update(target=target, ksu_version=int(ksu),
+info.update(target=target, cam_version=int(ksu),
             sha256=hashlib.sha256(open(img, "rb").read()).hexdigest())
 json.dump(info, open(img + ".json", "w"), indent=2)
 print(f"{img}\nsha256 {info['sha256']}")

@@ -17,6 +17,10 @@ mod android {
     pub const LOG_DIR: &str = concatcp!(WORKING_DIR, "log/");
     pub const SULOGD_LOCK_PATH: &str = concatcp!(WORKING_DIR, "sulogd.lock");
     pub const BOOT_GUARD_PATH: &str = concatcp!(WORKING_DIR, "bootguard.json");
+    /// GKI kernels (Y700 Gen5): stock boot copies and the flash / boot check state
+    pub const GKI_DIR: &str = concatcp!(WORKING_DIR, "gki/");
+    pub const GKI_PENDING_PATH: &str = concatcp!(GKI_DIR, "gki_pending.json");
+    pub const GKI_CHECK_PATH: &str = concatcp!(GKI_DIR, "gki_check.json");
     /// boot_id of the boot that last ran the service stage
     pub const SERVICES_STARTED_PATH: &str = concatcp!(WORKING_DIR, ".services_started");
     pub const HIDE_BOOTLOADER_FLAG: &str = concatcp!(WORKING_DIR, ".hide_bootloader");

@@ -372,6 +372,9 @@ pub fn on_boot_completed() {
 
     crate::preinit::on_boot_completed();
 
+    // after `camd gki flash`: did the flashed kernel boot?
+    crate::gki::check_after_boot();
+
     // the framework sets some of them (sys.oem_unlock_allowed) once it is up
     crate::hide_bootloader::apply_if_enabled();
 

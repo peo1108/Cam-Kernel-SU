@@ -129,6 +129,12 @@ enum Commands {
     /// Always operates on a boot image; never selects init_boot or vendor_boot.
     BootPatchV2(BootPatchV2Args),
 
+    /// GKI kernel with Cam built in (Y700 Gen5): flash, restore the stock boot, status
+    Gki {
+        #[command(subcommand)]
+        command: Gki,
+    },
+
     /// Inspect the boot guard that disables modules after failed boots
     BootGuard {
         #[command(subcommand)]
@@ -366,6 +372,21 @@ enum Attest {
     /// Run the resident inject/push daemon (internal; spawned by the service stage)
     #[command(hide = true)]
     Daemon,
+}
+
+#[derive(clap::Subcommand, Debug)]
+enum Gki {
+    /// Write a boot image made by gki/build.sh (with its .json beside it) to this slot's boot
+    Flash {
+        /// the boot image
+        image: PathBuf,
+    },
+
+    /// Write the stock boot partition kept by the first flash back (Cam loads as an LKM again)
+    Restore,
+
+    /// Print the kernel mode, the stock copy and the last boot check as JSON
+    Status,
 }
 
 #[derive(clap::Subcommand, Debug)]
@@ -717,6 +738,12 @@ pub fn run() -> Result<()> {
             Attest::Inject => crate::attest::inject_once(),
             Attest::Daemon => crate::attest::daemon_main(),
         },
+        Commands::Gki { command } => match command {
+            Gki::Flash { image } => crate::gki::flash(&image),
+            Gki::Restore => crate::gki::restore(),
+            Gki::Status => crate::gki::status(),
+        },
+
         Commands::BootGuard { command } => match command {
             BootGuard::Status => module::boot_guard_status(),
             BootGuard::Clear => module::boot_guard_clear(),

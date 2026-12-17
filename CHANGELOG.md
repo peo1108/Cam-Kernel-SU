@@ -3,8 +3,9 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.7 - 2026-12-01
-- Rule ẩn root v39 theo Duck Detector bản 16/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
+- Y700 Gen5 (ROM 088): cài kernel GKI có Cam tích hợp sẵn ngay trong app; rule ẩn root v39 theo Duck Detector bản 16/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
 ### Thay đổi
+- Y700 Gen5 (TB323FU, ZUXOS 2.0.12.088): thêm kiểu root GKI, Cam nằm sẵn trong kernel thay vì nạp LKM. Kernel là đúng kernel gốc của ROM (cùng phiên bản, cùng cấu hình, module của máy vẫn nạp như cũ), chỉ thêm Cam. Cài ngay trong app: Trang chủ → bấm thẻ trạng thái → Kiểu root → Cài kernel GKI; app tự tải kernel cùng phiên bản app từ máy chủ (cần liên kết tài khoản), kiểm tra đúng máy, đúng ROM rồi mới ghi, giữ một bản boot gốc. Khởi động lại là chạy GKI, LKM tự tắt. Gỡ GKI (về LKM) ghi lại boot gốc, khởi động lại là LKM chạy lại. Bản Cam mới có kernel khác thì app hiện Cập nhật kernel GKI; lần khởi động đầu không chạy đúng kernel đã ghi thì Trang chủ báo
 - Thư viện module: sửa lỗi của beta.3. Tải danh sách hoặc thông tin module thất bại (mạng chập chờn, VPN, máy chưa xác nhận mạng) không còn quay mãi: trang báo lỗi và có nút Thử lại, kéo xuống cũng tải lại được. Tab Releases không còn hiện nhầm nội dung tab khác hoặc vòng xoay của README. Module không có README ghi rõ là không có. Tải một file đang được tải dở vẫn hiện nút Cài đặt khi xong. Đổi cách sắp xếp lúc danh sách đang tải không còn bị mất. Báo bản mới của module trong thư viện so theo versionCode thay vì tên phiên bản
 - Rule ẩn root v39: theo Duck Detector tới bản 16/12 (c99a1557). Phép dò mới đáng chú ý nhất hỏi SELinux qua socket Netlink xem máy có nhãn SELinux của công cụ root không; ẩn SELinux của Cam đã chặn đường này từ trước (Duck 14/12 trên Y700 không nhận ra nhãn nào). Các phép dò mới khác nhắm Sui, LSPosed, Zygisk và hook trong tiến trình app, không nhắm thứ Cam có
 - Rule ẩn root v38: theo Duck Detector tới bản 9/12 (dcb2fb79). Các phép dò mới nhắm Zygisk (thư mục làm việc của NeoZygisk, NyaZygisk, KazeZygisk trong /data/system) và hook trong tiến trình app (kiểm mã của libc, libart, linker trong bộ nhớ), không nhắm thứ Cam có
@@ -23,6 +24,7 @@ Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM
 - Kernel (theo bản gốc): ẩn SELinux tìm thêm ba hàm của kernel theo tên thay vì liên kết thẳng, nên nạp được trên kernel không xuất các hàm đó; lệnh sửa sepolicy đòi thêm quyền nạp policy của SELinux (camd và app vẫn có quyền này); thêm hỗ trợ kernel android17-6.18. Có hiệu lực khi cài lại LKM
 - camd (theo bản gốc): nạp LKM khi máy đang chạy (late-load) nay làm trong không gian mount của init; lúc khởi động không giải nén lại các công cụ đã có sẵn; tắt module và xoá cấu hình module kiểm tra tên module trước
 ### Lưu ý
+- beta.6: kernel GKI chỉ dành cho Y700 Gen5 ROM 088, máy khác và ROM khác không thấy mục này. Đã thử trên Y700: ghi kernel GKI từ LKM, khởi động lại chạy GKI, gỡ thì về LKM; phần tải kernel từ máy chủ được thử lần đầu ở bản này
 - Đã thử kernel của beta.1 trên Y700 (ZUXOS 2.0.12.088): nạp được, ẩn SELinux không chậm hơn kernel gốc đáng kể (đo được dưới 17 ns, giới hạn 50 ns), lệnh sửa sepolicy vẫn chạy; Duck Detector (nightly 1/12) không có mục nguy hiểm nào, chỉ 2 cảnh báo do bật gỡ lỗi USB như trước; Luna 8/8
 
 ## 1.2.6 - 2026-11-22

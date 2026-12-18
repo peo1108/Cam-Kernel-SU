@@ -241,9 +241,20 @@ impl Pending {
 }
 
 impl CheckOutcome {
-    pub fn to_json(&self) -> Value {
-        json!({ "target": self.target, "ok": self.ok, "problems": self.problems })
+    /// A failed check keeps what was flashed: a later boot that does run it clears the failure.
+    pub fn to_json(&self, flashed: &Pending) -> Value {
+        let mut v = json!({ "target": self.target, "ok": self.ok, "problems": self.problems });
+        if !self.ok {
+            v["flashed"] = flashed.to_json();
+        }
+        v
     }
+}
+
+/// What the running kernel has to be compared with: a kernel written and not booted yet, or one
+/// whose check failed in an earlier boot.
+pub fn flash_to_check(pending: Option<Value>, check: Option<&Value>) -> Option<Value> {
+    pending.or_else(|| check?.get("flashed").cloned())
 }
 
 /// Refuses a kernel built for another device, ROM or stock kernel.
@@ -444,8 +455,8 @@ mod device {
     use super::{
         BackupAction, Boots, DeviceFacts, GkiHealth, GkiImageInfo, GkiKernelInfo, Pending,
         RunningKernel, backup_file_name, check_device, check_image, check_kernel, check_stable,
-        count_boot, evaluate_boot, installed_json, kept_lkm_file_name, plan_backup, read_json,
-        unpack_xz,
+        count_boot, evaluate_boot, flash_to_check, installed_json, kept_lkm_file_name, plan_backup,
+        read_json, unpack_xz,
     };
     use crate::{assets, boot_patch, defs, stock_init_boot, supercalls, utils};
 
@@ -833,10 +844,14 @@ mod device {
         }
     }
 
-    /// At boot-completed: compares the running kernel with the last flash, once, and counts the
-    /// boots of a good one.
+    /// At boot-completed: compares the running kernel with the last flash until it runs once, and
+    /// counts the boots of a good one.
     pub fn check_after_boot() {
-        let Ok(value) = read_json(Path::new(defs::GKI_PENDING_PATH)) else {
+        let read = |p: &str| read_json(Path::new(p)).ok();
+        let Some(value) = flash_to_check(
+            read(defs::GKI_PENDING_PATH),
+            read(defs::GKI_CHECK_PATH).as_ref(),
+        ) else {
             count_this_boot(false);
             return;
         };
@@ -863,7 +878,7 @@ mod device {
                 pending.target, outcome.problems
             );
         }
-        if let Err(e) = write_json(defs::GKI_CHECK_PATH, &outcome.to_json()) {
+        if let Err(e) = write_json(defs::GKI_CHECK_PATH, &outcome.to_json(&pending)) {
             warn!("gki: save check failed: {e:#}");
         }
         let _ = fs::remove_file(defs::GKI_PENDING_PATH);
@@ -1189,6 +1204,31 @@ mod tests {
             ..running()
         };
         assert!(!evaluate_boot(&pending(), &r).ok);
+    }
+
+    #[test]
+    fn failed_check_is_repeated_until_the_flash_runs() {
+        let lkm = RunningKernel {
+            is_lkm: true,
+            ..running()
+        };
+        let failed = evaluate_boot(&pending(), &lkm).to_json(&pending());
+        assert_eq!(failed["ok"], false);
+        // the next boot has no pending state left, only the failed check
+        let again = flash_to_check(None, Some(&failed)).expect("checked again");
+        let flashed = Pending::from_json(&again).unwrap();
+        assert_eq!(flashed, pending());
+        let good = evaluate_boot(&flashed, &running());
+        assert!(good.ok);
+        // done: nothing left to compare
+        assert_eq!(flash_to_check(None, Some(&good.to_json(&flashed))), None);
+        assert_eq!(flash_to_check(None, None), None);
+        // a newer flash wins over an old failure
+        let newer = json!({ "target": "newer" });
+        assert_eq!(
+            flash_to_check(Some(newer.clone()), Some(&failed)),
+            Some(newer)
+        );
     }
 
     #[test]

@@ -91,7 +91,7 @@ pub fn pack(stock: &[u8], kernel: &[u8]) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
     const TRAILER_LEN: usize = 16384;
@@ -130,7 +130,7 @@ mod tests {
         out
     }
 
-    fn boot(kernel: &[u8]) -> Vec<u8> {
+    pub fn boot(kernel: &[u8]) -> Vec<u8> {
         make_boot(kernel, 1 << 20, 4)
     }
 

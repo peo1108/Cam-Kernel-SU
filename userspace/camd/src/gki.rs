@@ -9,7 +9,11 @@
 //! The Manager installs from a release instead: `camd gki install-kernel <Image.xz> --info <json>`
 //! (`gki-<target>-<version>.*`, built by CI) puts the kernel into the stock boot copy, never into
 //! the running boot partition, so updating one GKI over another starts from the stock image.
+//! `camd gki patch` does the same to a stock boot image file and writes no partition.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
+
+use std::fs;
+use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
@@ -147,6 +151,64 @@ pub fn check_kernel(info: &GkiKernelInfo, kernel_sha256: &str) -> Result<()> {
             info.kernel_sha256
         );
     }
+    Ok(())
+}
+
+/// Puts the kernel into a stock boot image, after checking that both are the ones its `.json`
+/// describes.
+pub fn patch_boot(info: &GkiKernelInfo, stock: &[u8], kernel: &[u8]) -> Result<Vec<u8>> {
+    let stock_sha256 = sha256::digest(stock);
+    if !stock_sha256.eq_ignore_ascii_case(&info.stock_boot_sha256) {
+        bail!(
+            "not the stock boot of ROM {} (sha256 {stock_sha256}, expected {})",
+            info.rom,
+            info.stock_boot_sha256
+        );
+    }
+    check_kernel(info, &sha256::digest(kernel))?;
+    crate::gki_pack::pack(stock, kernel)
+}
+
+/// `boot-cam-gki-<version>.img`, or the first free `-2`, `-3`... when that name is taken.
+pub fn patched_name(cam_version: u32, exists: impl Fn(&str) -> bool) -> String {
+    let base = format!("boot-cam-gki-{cam_version}");
+    let mut name = format!("{base}.img");
+    let mut n = 2;
+    while exists(&name) {
+        name = format!("{base}-{n}.img");
+        n += 1;
+    }
+    name
+}
+
+fn read_json(path: &Path) -> Result<Value> {
+    let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
+    serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))
+}
+
+/// Patches a stock boot image file. It may be another supported ROM's, so the running device is
+/// not checked, and nothing but the new file in `out_dir` is written.
+pub fn patch(boot: &Path, kernel_xz: &Path, info_path: &Path, out_dir: &Path) -> Result<()> {
+    let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
+    println!(
+        "- {} (ROM {}), Cam {}",
+        info.target, info.rom, info.cam_version
+    );
+    let stock = fs::read(boot).with_context(|| format!("read {}", boot.display()))?;
+    let file =
+        fs::File::open(kernel_xz).with_context(|| format!("open {}", kernel_xz.display()))?;
+    let kernel = unpack_xz(file).with_context(|| format!("unpack {}", kernel_xz.display()))?;
+    let image = patch_boot(&info, &stock, &kernel)?;
+    println!("- stock boot and kernel match, kernel replaced");
+    let name = patched_name(info.cam_version, |n| out_dir.join(n).exists());
+    let out = out_dir.join(name);
+    if let Err(e) = fs::write(&out, &image) {
+        // a half-written boot image must not look flashable
+        let _ = fs::remove_file(&out);
+        return Err(e).with_context(|| format!("write {}", out.display()));
+    }
+    println!("- Output file is written to");
+    println!("- {}", out.display());
     Ok(())
 }
 
@@ -289,7 +351,7 @@ mod device {
     use super::{
         BackupAction, DeviceFacts, GkiImageInfo, GkiKernelInfo, Pending, RunningKernel,
         backup_file_name, check_device, check_image, check_kernel, evaluate_boot, installed_json,
-        plan_backup, unpack_xz,
+        plan_backup, read_json, unpack_xz,
     };
     use crate::{defs, supercalls, utils};
 
@@ -317,11 +379,6 @@ mod device {
             display_id: utils::getprop("ro.build.display.id").unwrap_or_default(),
             release: kernel_release()?,
         })
-    }
-
-    fn read_json(path: &Path) -> Result<Value> {
-        let text = fs::read_to_string(path).with_context(|| format!("read {}", path.display()))?;
-        serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))
     }
 
     fn write_json(path: &str, value: &Value) -> Result<()> {
@@ -639,6 +696,36 @@ mod tests {
         let mut broken = XZ.to_vec();
         broken[40] ^= 0xff;
         assert!(unpack_xz(broken.as_slice()).is_err());
+    }
+
+    #[test]
+    fn patch_boot_checks_stock_and_kernel() {
+        let kernel = b"cam gki kernel".repeat(400);
+        let stock = crate::gki_pack::tests::boot(b"stock kernel");
+        let mut info = kernel_info();
+        info.stock_boot_sha256 = sha256::digest(stock.as_slice());
+        info.kernel_sha256 = sha256::digest(kernel.as_slice());
+        assert_eq!(
+            patch_boot(&info, &stock, &kernel).unwrap(),
+            crate::gki_pack::pack(&stock, &kernel).unwrap()
+        );
+
+        // an already patched boot, or another ROM's
+        let patched = patch_boot(&info, &stock, &kernel).unwrap();
+        let err = patch_boot(&info, &patched, &kernel).unwrap_err();
+        assert!(err.to_string().contains("2.0.12.088"), "{err}");
+        assert!(patch_boot(&info, &[], &kernel).is_err());
+        assert!(patch_boot(&info, &stock, b"other kernel").is_err());
+    }
+
+    #[test]
+    fn patched_name_never_overwrites() {
+        assert_eq!(patched_name(33400, |_| false), "boot-cam-gki-33400.img");
+        let taken = ["boot-cam-gki-33400.img", "boot-cam-gki-33400-2.img"];
+        assert_eq!(
+            patched_name(33400, |n| taken.contains(&n)),
+            "boot-cam-gki-33400-3.img"
+        );
     }
 
     #[test]

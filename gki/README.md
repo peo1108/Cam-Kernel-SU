@@ -89,3 +89,8 @@ ROM and stock kernel, and runs
 
 which packs the kernel into the kept stock boot (`gki_pack.rs`, the same bytes as
 `pack_boot.py`) and writes it as `flash` does. Uninstalling runs `camd gki restore`.
+
+The same page patches a stock boot image (a file, or the `boot` of a ROM link) without writing
+any partition; the kernel is the one whose `stock_boot_sha256` matches the image:
+
+    camd gki patch <boot.img> --kernel <image.xz> --info <json> -o <dir>

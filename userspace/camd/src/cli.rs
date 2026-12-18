@@ -393,6 +393,24 @@ enum Gki {
         info: PathBuf,
     },
 
+    /// Put a release's kernel into a stock boot image file; writes a new file, no partition
+    Patch {
+        /// the stock boot image
+        boot: PathBuf,
+
+        /// gki-<target>-<version>.Image.xz
+        #[arg(long)]
+        kernel: PathBuf,
+
+        /// its gki-<target>-<version>.json
+        #[arg(long)]
+        info: PathBuf,
+
+        /// directory for the patched image
+        #[arg(short, long)]
+        out: PathBuf,
+    },
+
     /// Write the stock boot partition kept by the first flash back (Cam loads as an LKM again)
     Restore,
 
@@ -752,6 +770,12 @@ pub fn run() -> Result<()> {
         Commands::Gki { command } => match command {
             Gki::Flash { image } => crate::gki::flash(&image),
             Gki::InstallKernel { image, info } => crate::gki::install_kernel(&image, &info),
+            Gki::Patch {
+                boot,
+                kernel,
+                info,
+                out,
+            } => crate::gki::patch(&boot, &kernel, &info, &out),
             Gki::Restore => crate::gki::restore(),
             Gki::Status => crate::gki::status(),
         },

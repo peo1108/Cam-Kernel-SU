@@ -2,6 +2,13 @@
 
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
+## 1.2.8 - 2026-12-19
+- GKI Y700 Gen5 và Y900: cài được trên mọi ROM dùng chung kernel gốc, ví dụ ZUXOS 2.0.12.043
+### Thay đổi
+- GKI (Y700 Gen5, Y900): trước đây chỉ cài được trên đúng các ROM có trong danh sách, nên máy chạy ZUXOS 2.0.12.043 bị báo chưa có kernel dù dùng cùng kernel với 088. Nay app nhận theo kernel gốc: lúc cài, Cam so kernel trong boot của máy từng byte với kernel gốc, đúng mới ghi, khác thì từ chối và không ghi gì. Vá file boot.img hoặc link ROM cũng nhận như vậy. Trên ROM không có trong danh sách, mục Gỡ LKM khỏi init_boot không hiện
+- GKI: sau khi cập nhật ROM, cài lại GKI không còn bị từ chối vì bản boot gốc đã giữ là của ROM cũ
+- Trang Cài đặt: khi chưa có kernel GKI, app ghi rõ máy đang chạy ROM nào, kernel nào. Tài khoản chưa được mở bản Cam có GKI thì có câu báo riêng, không còn báo nhầm là do ROM
+
 ## 1.2.7 - 2026-12-18
 - Y700 Gen5 (ROM 088 và 043) và Y900 (ROM 2.0.15.026): cài kernel GKI có Cam tích hợp sẵn ngay trong app; rule ẩn root v40 theo Duck Detector bản 18/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới
 ### Thay đổi

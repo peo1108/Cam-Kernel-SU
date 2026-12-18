@@ -2,6 +2,7 @@ package cam.caesar.vn.ui.screen.install
 
 import android.app.Activity
 import android.content.Intent
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -27,6 +28,9 @@ import cam.caesar.vn.R
 import cam.caesar.vn.getKernelVersion
 import cam.caesar.vn.gki.GkiChoices
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.gkiInstallChoices
+import cam.caesar.vn.gki.opensOnGki
+import cam.caesar.vn.gki.shown
 import cam.caesar.vn.ui.component.choosekmidialog.ChooseKmiDialog
 import cam.caesar.vn.ui.component.dialog.DownloadDialog
 import cam.caesar.vn.ui.component.dialog.rememberLoadingDialog
@@ -37,6 +41,7 @@ import cam.caesar.vn.ui.util.LkmSelection
 import cam.caesar.vn.ui.util.getAvailablePartitions
 import cam.caesar.vn.ui.util.getCurrentKmi
 import cam.caesar.vn.ui.util.getDefaultPartition
+import cam.caesar.vn.ui.util.getFileName
 import cam.caesar.vn.ui.util.getLoadedBlockableModules
 import cam.caesar.vn.ui.util.isBlockModulesValid
 import cam.caesar.vn.ui.util.getSlotSuffix
@@ -99,8 +104,15 @@ fun InstallScreen() {
     }
     // Y700 Gen5, Y900: a GKI kernel with Cam built in, from the release feed (gki/)
     val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable) {
-        value = if (rootAvailable) GkiRepository.choices() else null
+        val status = if (rootAvailable) GkiRepository.status() else null
+        // the switch shows at once; the feed answers later
+        value = status?.let { gkiInstallChoices(it, null) }
+        if (status != null) value = gkiInstallChoices(status, GkiRepository.lookup())
     }
+    var selectedGkiSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    var gkiMethod by rememberSaveable { mutableStateOf<GkiMethod?>(null) }
+    val hasGkiSide = gkiChoices?.shown(Build.MODEL) == true
+    val gkiSide = hasGkiSide && (selectedGkiSide ?: (gkiChoices?.opensOnGki() == true))
 
     val selectFileTip = stringResource(id = R.string.select_file_tip, defaultPartition)
     val selectFileTipNoGki = stringResource(id = R.string.select_file_tip_nogki)
@@ -215,7 +227,13 @@ fun InstallScreen() {
                 try {
                     loadingDialog.showLoading()
                     val result = probeRemoteBootPartitions(url)
-                    if (result.partitions.isEmpty()) {
+                    if (gkiSide) {
+                        if ("boot" in result.partitions) {
+                            gkiMethod = GkiMethod.PatchDownload(url)
+                        } else {
+                            showMessage(resources.getString(R.string.gki_download_no_boot))
+                        }
+                    } else if (result.partitions.isEmpty()) {
                         showMessage(resources.getString(R.string.download_no_boot_partition))
                     } else {
                         val defaultIdx = result.partitions.indexOf(defaultPartition).coerceAtLeast(0)
@@ -265,6 +283,16 @@ fun InstallScreen() {
         }
     }
 
+    val selectGkiBootLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        if (it.resultCode == Activity.RESULT_OK) {
+            it.data?.data?.let { uri ->
+                gkiMethod = GkiMethod.PatchFile(uri, runCatching { uri.getFileName(context) }.getOrNull())
+            }
+        }
+    }
+
     val state = InstallUiState(
         installMethod = installMethod,
         lkmSelection = lkmSelection,
@@ -288,6 +316,9 @@ fun InstallScreen() {
         blockModules = blockModules,
         blockModulesValid = isBlockModulesValid(effectiveBlockModules),
         gki = gkiChoices,
+        hasGkiSide = hasGkiSide,
+        gkiSide = gkiSide,
+        gkiMethod = gkiMethod,
     )
     val actions = InstallScreenActions(
         onBack = dropUnlessResumed { navigator.pop() },
@@ -343,6 +374,19 @@ fun InstallScreen() {
         },
         onBlockModulesChange = {
             blockModules = it
+        },
+        onMessage = ::showMessage,
+        onSelectSide = { selectedGkiSide = it },
+        onSelectGkiDirect = { gkiMethod = GkiMethod.Direct },
+        onSelectGkiBootImage = {
+            selectGkiBootLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).apply { type = "application/octet-stream" })
+        },
+        onPatchGki = {
+            when (val method = gkiMethod) {
+                is GkiMethod.PatchFile -> navigator.push(Route.Flash(FlashIt.PatchGki(boot = method.uri)))
+                is GkiMethod.PatchDownload -> navigator.push(Route.Flash(FlashIt.PatchGki(url = method.url)))
+                else -> Unit
+            }
         },
         onInstallGki = {
             gkiChoices?.offer?.build?.let { build ->

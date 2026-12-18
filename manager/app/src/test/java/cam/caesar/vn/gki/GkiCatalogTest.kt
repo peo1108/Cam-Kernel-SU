@@ -38,7 +38,7 @@ class GkiCatalogTest {
         displayId = "TB323FU_CN_OPEN_USER_Q00020.0_A16_ZUXOS_2.0.12.088_ST_260610",
         release = release088,
     )
-    private val info = GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", release088, 33390, "abc")
+    private val info = GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", release088, 33390, "abc", "ef")
 
     @Test
     fun pairsImageAndJson() {
@@ -124,5 +124,67 @@ class GkiCatalogTest {
     fun noMatchOnOtherRelease() {
         assertFalse(info.matches(device.copy(release = "6.12.38-android16-5-gdeadbeef-ab14000000-4k")))
         assertFalse(info.matches(device.copy(model = "TB322FC")))
+    }
+
+    private fun build(version: Long, beta: Boolean = false, target: String = "y700g5-088") = GkiBuild(
+        target, version, "gki-$target-$version.Image.xz", "u", 1, null, "gki-$target-$version.json", "i", beta,
+    )
+
+    private fun lookup(vararg builds: GkiBuild, manager: Long = 33400, beta: Boolean = false) = lookupGki(
+        builds.toList(), manager, beta,
+        infoOf = { info.copy(target = it.target, camVersion = it.camVersion, rom = if (it.target == "y700g5-088") "2.0.12.088" else "2.0.11.043") },
+        fits = { it.matches(device) },
+    )
+
+    @Test
+    fun lookupOffersThisRomsKernel() {
+        val r = lookup(build(33400, target = "y700g5-043"), build(33397), build(33400))
+        assertEquals(33400L, r.offer?.info?.camVersion)
+        assertEquals("y700g5-088", r.offer?.info?.target)
+        assertNull(r.problem)
+        assertNull(r.newerVersion)
+    }
+
+    @Test
+    fun lookupSaysWhenOnlyBetaHasOne() {
+        val r = lookup(build(33397, beta = true), build(33400, beta = true))
+        assertNull(r.offer)
+        assertEquals(GkiProblem.BetaOnly, r.problem)
+        assertEquals(33400L, lookup(build(33400, beta = true), beta = true).offer?.info?.camVersion)
+    }
+
+    @Test
+    fun lookupPointsAtANewerManager() {
+        val older = lookup(build(33397), build(33400), manager = 33398)
+        assertEquals(33397L, older.offer?.info?.camVersion)
+        assertEquals(33400L, older.newerVersion)
+        val none = lookup(build(33400), manager = 33398)
+        assertNull(none.offer)
+        assertEquals(GkiProblem.UpdateApp, none.problem)
+        assertEquals(33400L, none.newerVersion)
+    }
+
+    @Test
+    fun lookupForAnotherRomOrAnEmptyFeed() {
+        assertEquals(GkiProblem.NotForRom, lookup(build(33400, target = "y700g5-043")).problem)
+        assertEquals(GkiProblem.NotForRom, lookup().problem)
+    }
+
+    @Test
+    fun betaFlagComesFromTheRelease() {
+        val json = list(
+            release("cam-v1.2.8-beta.1", *gki("y700g5-088", 33400), prerelease = true),
+            release("cam-v1.2.7", *gki("y700g5-088", 33390)),
+        )
+        assertEquals(
+            mapOf(33400L to true, 33390L to false),
+            parseGkiBuilds(json, includePrereleases = true).associate { it.camVersion to it.prerelease },
+        )
+    }
+
+    @Test
+    fun modelsAreTheOnesWithTargets() {
+        val targets = JSONObject(java.io.File("../../gki/targets.json").readText()).getJSONArray("targets")
+        assertEquals((0 until targets.length()).map { targets.getJSONObject(it).getString("model") }.toSet(), GKI_MODELS)
     }
 }

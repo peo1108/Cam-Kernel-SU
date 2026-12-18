@@ -4,11 +4,17 @@ import cam.caesar.vn.ui.component.glass.GlassTextField
 import cam.caesar.vn.ui.component.glass.GlassDropdownPreference
 import cam.caesar.vn.ui.component.glass.GlassCard
 import cam.caesar.vn.ui.component.glass.GlassIconButton
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -45,7 +51,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cam.caesar.vn.R
-import cam.caesar.vn.gki.shown
+import cam.caesar.vn.ui.component.WarningLevel
 import cam.caesar.vn.ui.component.dialog.rememberConfirmDialog
 import cam.caesar.vn.ui.component.miuix.WarningCard
 import cam.caesar.vn.ui.theme.LocalEnableBlur
@@ -127,216 +133,28 @@ internal fun InstallScreenMiuix(
                 overscrollEffect = null,
             ) {
                 item {
-                    uiState.gki?.takeIf { it.shown() }?.let { gki ->
-                        GkiCard(
-                            gki = gki,
-                            onInstall = actions.onInstallGki,
-                            onUninstall = actions.onUninstallGki,
-                        )
+                    val gki = uiState.gki
+                    if (uiState.hasGkiSide && gki != null) {
+                        RootTypeCard(gki = gki, gkiSide = uiState.gkiSide, onSelectSide = actions.onSelectSide)
                     }
-                    if (uiState.directInstallBlocked) {
-                        WarningCard(
-                            message = stringResource(R.string.direct_install_avb_blocked),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 12.dp),
-                        )
-                    }
-                    GlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        SelectInstallMethod(
-                            state = uiState,
-                            onSelected = actions.onSelectMethod,
-                            onDownloadFile = actions.onDownloadFile,
-                            onSelectBootImage = actions.onSelectBootImage,
-                        )
-                    }
-                    AnimatedVisibility(
-                        visible = uiState.canSelectPartition,
-                        enter = expandVertically(),
-                        exit = shrinkVertically()
-                    ) {
-                        val isDownload = uiState.installMethod is InstallMethod.DownloadFile
-                        val partitionItems = if (isDownload) {
-                            uiState.remoteDisplayPartitions
+                    AnimatedContent(
+                        targetState = uiState.gkiSide,
+                        transitionSpec = {
+                            val direction = if (targetState) 1 else -1
+                            (slideInHorizontally(spring(dampingRatio = 0.9f, stiffness = 380f)) { it / 8 * direction } + fadeIn())
+                                .togetherWith(
+                                    slideOutHorizontally(spring(dampingRatio = 0.9f, stiffness = 380f)) { -it / 8 * direction } + fadeOut()
+                                )
+                                .using(SizeTransform(clip = false))
+                        },
+                        label = "rootType",
+                    ) { gkiSide ->
+                        if (gkiSide && gki != null) {
+                            GkiOptions(gki = gki, method = uiState.gkiMethod, actions = actions)
                         } else {
-                            uiState.displayPartitions
-                        }
-                        val partitionIndex = if (isDownload) {
-                            uiState.remotePartitionSelectionIndex
-                        } else {
-                            uiState.partitionSelectionIndex
-                        }
-                        GlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                        ) {
-                            GlassDropdownPreference(
-                                items = partitionItems,
-                                selectedIndex = partitionIndex,
-                                title = if (isDownload) {
-                                    stringResource(R.string.install_select_partition)
-                                } else {
-                                    "${stringResource(R.string.install_select_partition)} (${uiState.slotSuffix})"
-                                },
-                                onSelectedIndexChange = actions.onSelectPartition,
-                                startAction = {
-                                    Icon(
-                                        MiuixIcons.Symbol.ConvertFile.toImageVector(),
-                                        tint = colorScheme.onSurface,
-                                        modifier = Modifier.padding(end = 12.dp),
-                                        contentDescription = null
-                                    )
-                                }
-                            )
+                            LkmOptions(uiState = uiState, actions = actions)
                         }
                     }
-                    AnimatedVisibility(
-                        visible = uiState.canForceBackup,
-                        enter = expandVertically(),
-                        exit = shrinkVertically()
-                    ) {
-                        GlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
-                        ) {
-                            CheckboxPreference(
-                                title = stringResource(id = R.string.install_force_backup),
-                                checked = uiState.forceBackup,
-                                summary = stringResource(id = R.string.install_force_backup_summary),
-                                onCheckedChange = actions.onSelectForceBackup
-                            )
-                        }
-                    }
-                    GlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                    ) {
-                        BasicComponent(
-                            title = stringResource(id = R.string.install_upload_lkm_file),
-                            summary = (uiState.lkmSelection as? LkmSelection.LkmUri)?.let {
-                                stringResource(id = R.string.selected_lkm, it.uri.lastPathSegment ?: "(file)")
-                            },
-                            onClick = actions.onUploadLkm,
-                            startAction = {
-                                Icon(
-                                    MiuixIcons.Symbol.MoveFile.toImageVector(),
-                                    tint = colorScheme.onSurface,
-                                    modifier = Modifier.padding(end = 12.dp),
-                                    contentDescription = null
-                                )
-                            },
-                            endActions = {
-                                if (uiState.lkmSelection is LkmSelection.LkmUri) {
-                                    GlassIconButton(onClick = actions.onClearLkm) {
-                                        Icon(
-                                            MiuixIcons.Symbol.Close1.toImageVector(),
-                                            modifier = Modifier.size(16.dp),
-                                            contentDescription = stringResource(android.R.string.cancel),
-                                            tint = colorScheme.onSurfaceVariantActions
-                                        )
-                                    }
-                                } else {
-                                    val layoutDirection = LocalLayoutDirection.current
-                                    Icon(
-                                        modifier = Modifier
-                                            .size(width = 10.dp, height = 16.dp)
-                                            .graphicsLayer {
-                                                scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
-                                            }
-                                            .align(Alignment.CenterVertically),
-                                        imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
-                                        contentDescription = null,
-                                        tint = colorScheme.onSurfaceVariantActions,
-                                    )
-                                }
-                            }
-                        )
-                    }
-                    GlassCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                    ) {
-                        BasicComponent(
-                            title = stringResource(id = R.string.advanced_options),
-                            onClick = actions.onAdvancedOptionsClicked,
-                            endActions = {
-                                Icon(
-                                    if (uiState.advancedOptionsShown) MiuixIcons.Symbol.ExpandLess.toImageVector() else MiuixIcons.Symbol.ExpandMore1.toImageVector(),
-                                    modifier = Modifier.size(16.dp),
-                                    tint = colorScheme.onSurfaceVariantActions,
-                                    contentDescription = stringResource(R.string.expand),
-                                )
-                            }
-                        )
-                        AnimatedVisibility(
-                            visible = uiState.advancedOptionsShown,
-                            enter = expandVertically() + fadeIn(),
-                            exit = shrinkVertically() + fadeOut()
-                        ) {
-                            Column {
-                                CheckboxPreference(
-                                    title = stringResource(id = R.string.allow_shell),
-                                    checked = uiState.allowShell,
-                                    summary = stringResource(id = R.string.allow_shell_summary),
-                                    onCheckedChange = actions.onSelectAllowShell
-                                )
-                                CheckboxPreference(
-                                    title = stringResource(id = R.string.enable_adb),
-                                    checked = uiState.enableAdb,
-                                    summary = stringResource(id = R.string.enable_adb_summary),
-                                    onCheckedChange = actions.onSelectEnableAdb
-                                )
-                                CheckboxPreference(
-                                    title = stringResource(id = R.string.install_block_modules),
-                                    checked = uiState.blockModulesEnabled,
-                                    summary = stringResource(id = R.string.install_block_modules_warning),
-                                    onCheckedChange = actions.onSelectBlockModules
-                                )
-                                if (uiState.blockModulesEnabled) {
-                                    GlassTextField(
-                                        value = uiState.blockModules,
-                                        onValueChange = actions.onBlockModulesChange,
-                                        label = stringResource(id = R.string.install_block_modules_list),
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    )
-                                    Text(
-                                        text = stringResource(
-                                            if (uiState.blockModulesValid) {
-                                                R.string.install_block_modules_summary
-                                            } else {
-                                                R.string.install_block_modules_invalid
-                                            }
-                                        ),
-                                        fontSize = 12.sp,
-                                        color = if (uiState.blockModulesValid) {
-                                            colorScheme.onSurfaceVariantSummary
-                                        } else {
-                                            colorScheme.error
-                                        },
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    TextButton(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 12.dp),
-                        text = stringResource(id = R.string.install_next),
-                        enabled = uiState.installMethod != null && uiState.blockModulesValid,
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        onClick = actions.onNext
-                    )
                     Spacer(
                         Modifier.height(
                             WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
@@ -346,6 +164,225 @@ internal fun InstallScreenMiuix(
                 }
             }
         }
+    }
+}
+
+/** Patches init_boot / boot with the LKM. */
+@Composable
+private fun LkmOptions(uiState: InstallUiState, actions: InstallScreenActions) {
+    Column {
+        if (uiState.gki?.runningGki == true) {
+            WarningCard(
+                message = stringResource(R.string.gki_lkm_side_note),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+                level = WarningLevel.Notice,
+            )
+        }
+        if (uiState.directInstallBlocked) {
+            WarningCard(
+                message = stringResource(R.string.direct_install_avb_blocked),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp),
+            )
+        }
+        GlassCard(
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            SelectInstallMethod(
+                state = uiState,
+                onSelected = actions.onSelectMethod,
+                onDownloadFile = actions.onDownloadFile,
+                onSelectBootImage = actions.onSelectBootImage,
+            )
+        }
+        AnimatedVisibility(
+            visible = uiState.canSelectPartition,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            val isDownload = uiState.installMethod is InstallMethod.DownloadFile
+            val partitionItems = if (isDownload) {
+                uiState.remoteDisplayPartitions
+            } else {
+                uiState.displayPartitions
+            }
+            val partitionIndex = if (isDownload) {
+                uiState.remotePartitionSelectionIndex
+            } else {
+                uiState.partitionSelectionIndex
+            }
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                GlassDropdownPreference(
+                    items = partitionItems,
+                    selectedIndex = partitionIndex,
+                    title = if (isDownload) {
+                        stringResource(R.string.install_select_partition)
+                    } else {
+                        "${stringResource(R.string.install_select_partition)} (${uiState.slotSuffix})"
+                    },
+                    onSelectedIndexChange = actions.onSelectPartition,
+                    startAction = {
+                        Icon(
+                            MiuixIcons.Symbol.ConvertFile.toImageVector(),
+                            tint = colorScheme.onSurface,
+                            modifier = Modifier.padding(end = 12.dp),
+                            contentDescription = null
+                        )
+                    }
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = uiState.canForceBackup,
+            enter = expandVertically(),
+            exit = shrinkVertically()
+        ) {
+            GlassCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            ) {
+                CheckboxPreference(
+                    title = stringResource(id = R.string.install_force_backup),
+                    checked = uiState.forceBackup,
+                    summary = stringResource(id = R.string.install_force_backup_summary),
+                    onCheckedChange = actions.onSelectForceBackup
+                )
+            }
+        }
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            BasicComponent(
+                title = stringResource(id = R.string.install_upload_lkm_file),
+                summary = (uiState.lkmSelection as? LkmSelection.LkmUri)?.let {
+                    stringResource(id = R.string.selected_lkm, it.uri.lastPathSegment ?: "(file)")
+                },
+                onClick = actions.onUploadLkm,
+                startAction = {
+                    Icon(
+                        MiuixIcons.Symbol.MoveFile.toImageVector(),
+                        tint = colorScheme.onSurface,
+                        modifier = Modifier.padding(end = 12.dp),
+                        contentDescription = null
+                    )
+                },
+                endActions = {
+                    if (uiState.lkmSelection is LkmSelection.LkmUri) {
+                        GlassIconButton(onClick = actions.onClearLkm) {
+                            Icon(
+                                MiuixIcons.Symbol.Close1.toImageVector(),
+                                modifier = Modifier.size(16.dp),
+                                contentDescription = stringResource(android.R.string.cancel),
+                                tint = colorScheme.onSurfaceVariantActions
+                            )
+                        }
+                    } else {
+                        val layoutDirection = LocalLayoutDirection.current
+                        Icon(
+                            modifier = Modifier
+                                .size(width = 10.dp, height = 16.dp)
+                                .graphicsLayer {
+                                    scaleX = if (layoutDirection == LayoutDirection.Rtl) -1f else 1f
+                                }
+                                .align(Alignment.CenterVertically),
+                            imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
+                            contentDescription = null,
+                            tint = colorScheme.onSurfaceVariantActions,
+                        )
+                    }
+                }
+            )
+        }
+        GlassCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+        ) {
+            BasicComponent(
+                title = stringResource(id = R.string.advanced_options),
+                onClick = actions.onAdvancedOptionsClicked,
+                endActions = {
+                    Icon(
+                        if (uiState.advancedOptionsShown) MiuixIcons.Symbol.ExpandLess.toImageVector() else MiuixIcons.Symbol.ExpandMore1.toImageVector(),
+                        modifier = Modifier.size(16.dp),
+                        tint = colorScheme.onSurfaceVariantActions,
+                        contentDescription = stringResource(R.string.expand),
+                    )
+                }
+            )
+            AnimatedVisibility(
+                visible = uiState.advancedOptionsShown,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column {
+                    CheckboxPreference(
+                        title = stringResource(id = R.string.allow_shell),
+                        checked = uiState.allowShell,
+                        summary = stringResource(id = R.string.allow_shell_summary),
+                        onCheckedChange = actions.onSelectAllowShell
+                    )
+                    CheckboxPreference(
+                        title = stringResource(id = R.string.enable_adb),
+                        checked = uiState.enableAdb,
+                        summary = stringResource(id = R.string.enable_adb_summary),
+                        onCheckedChange = actions.onSelectEnableAdb
+                    )
+                    CheckboxPreference(
+                        title = stringResource(id = R.string.install_block_modules),
+                        checked = uiState.blockModulesEnabled,
+                        summary = stringResource(id = R.string.install_block_modules_warning),
+                        onCheckedChange = actions.onSelectBlockModules
+                    )
+                    if (uiState.blockModulesEnabled) {
+                        GlassTextField(
+                            value = uiState.blockModules,
+                            onValueChange = actions.onBlockModulesChange,
+                            label = stringResource(id = R.string.install_block_modules_list),
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (uiState.blockModulesValid) {
+                                    R.string.install_block_modules_summary
+                                } else {
+                                    R.string.install_block_modules_invalid
+                                }
+                            ),
+                            fontSize = 12.sp,
+                            color = if (uiState.blockModulesValid) {
+                                colorScheme.onSurfaceVariantSummary
+                            } else {
+                                colorScheme.error
+                            },
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+        TextButton(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            text = stringResource(id = R.string.install_next),
+            enabled = uiState.installMethod != null && uiState.blockModulesValid,
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+            onClick = actions.onNext
+        )
     }
 }
 
@@ -376,31 +413,46 @@ private fun SelectInstallMethod(
 
     Column {
         state.installMethodOptions.forEach { option ->
-            val interactionSource = remember { MutableInteractionSource() }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = option.javaClass == state.installMethod?.javaClass,
-                        onValueChange = { onClick(option) },
-                        role = Role.RadioButton,
-                        indication = LocalIndication.current,
-                        interactionSource = interactionSource
-                    )
-            ) {
-                CheckboxPreference(
-                    title = stringResource(id = option.label),
-                    summary = when (option) {
-                        is InstallMethod.DirectInstall,
-                        is InstallMethod.DirectInstallToInactiveSlot -> disablesModules
-                        else -> option.summary
-                    },
-                    checked = option.javaClass == state.installMethod?.javaClass,
-                    onCheckedChange = { onClick(option) },
-                )
-            }
+            InstallMethodRow(
+                title = stringResource(id = option.label),
+                summary = when (option) {
+                    is InstallMethod.DirectInstall,
+                    is InstallMethod.DirectInstallToInactiveSlot -> disablesModules
+                    else -> option.summary
+                },
+                checked = option.javaClass == state.installMethod?.javaClass,
+                onClick = { onClick(option) },
+            )
         }
+    }
+}
+
+@Composable
+internal fun InstallMethodRow(
+    title: String,
+    summary: String?,
+    checked: Boolean,
+    onClick: () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(
+                value = checked,
+                onValueChange = { onClick() },
+                role = Role.RadioButton,
+                indication = LocalIndication.current,
+                interactionSource = interactionSource
+            )
+    ) {
+        CheckboxPreference(
+            title = title,
+            summary = summary,
+            checked = checked,
+            onCheckedChange = { onClick() },
+        )
     }
 }
 

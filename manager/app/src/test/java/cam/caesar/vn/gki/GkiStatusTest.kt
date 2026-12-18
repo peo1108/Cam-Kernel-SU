@@ -38,8 +38,11 @@ class GkiStatusTest {
 
     private fun offer(sourceId: String) = GkiOffer(
         GkiBuild("y700g5-088", 33391, "gki-y700g5-088-33391.Image.xz", "u", 1, null, "gki-y700g5-088-33391.json", "i"),
-        GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", "r", 33391, sourceId),
+        GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", "r", 33391, sourceId, "s"),
     )
+
+    private fun lookup(version: Long, sourceId: String = "bbbb") =
+        GkiLookup(offer(sourceId).let { it.copy(info = it.info.copy(camVersion = version)) })
 
     @Test
     fun parsesCamdStatus() {
@@ -109,6 +112,59 @@ class GkiStatusTest {
         assertEquals(listOf("x"), gkiChoices(s, null).checkFailed?.problems)
         val ok = parseGkiStatus(gkiStatus(check = """{"target": "y700g5-088", "ok": true, "problems": []}"""))
         assertNull(gkiChoices(ok, null).checkFailed)
+    }
+
+    @Test
+    fun sameSourcesStillUpdateByVersion() {
+        // 33397 -> 33400 had the same kernel sources: Home stays quiet, Install offers it
+        val c = gkiInstallChoices(parseGkiStatus(gkiStatus())!!, lookup(33400))
+        assertEquals(GkiAction.Update, c.directAction)
+        assertFalse(c.canUpdate)
+        assertEquals(33391, c.runningVersion)
+    }
+
+    @Test
+    fun directActionFollowsTheVersion() {
+        val gki = parseGkiStatus(gkiStatus())!!
+        assertEquals(GkiAction.Reinstall, gkiInstallChoices(gki, lookup(33391)).directAction)
+        assertEquals(GkiAction.Downgrade, gkiInstallChoices(gki, lookup(33380)).directAction)
+        assertEquals(GkiAction.Install, gkiInstallChoices(parseGkiStatus(lkmStatus)!!, lookup(33380)).directAction)
+    }
+
+    @Test
+    fun nothingToWriteSaysWhy() {
+        val gki = parseGkiStatus(gkiStatus())!!
+        val beta = gkiInstallChoices(gki, GkiLookup(null, GkiProblem.BetaOnly))
+        assertNull(beta.directAction)
+        assertEquals(GkiProblem.BetaOnly, beta.problem)
+        assertFalse(beta.checking)
+        assertTrue(gkiInstallChoices(gki, null).checking)
+    }
+
+    @Test
+    fun gkiWithoutStockCopyCannotBeWrittenOver() {
+        // a boot image from the PC written with fastboot: camd would refuse
+        val s = parseGkiStatus(gkiStatus().replace("\"stock_backup\": true", "\"stock_backup\": false"))!!
+        val c = gkiInstallChoices(s, lookup(33400))
+        assertNull(c.directAction)
+        assertEquals(GkiProblem.NoStockBoot, c.problem)
+    }
+
+    @Test
+    fun pendingHasNoDirectAction() {
+        val s = parseGkiStatus(gkiStatus(pending = """{"target": "y700g5-088"}"""))!!
+        assertNull(gkiInstallChoices(s, lookup(33400)).directAction)
+    }
+
+    @Test
+    fun gkiSideShownOnKnownModelsOrWhenInstalled() {
+        val lkm = gkiInstallChoices(parseGkiStatus(lkmStatus)!!, GkiLookup(null, GkiProblem.NotForRom))
+        assertTrue(lkm.shown("TB323FU"))
+        assertFalse(lkm.shown("Pixel 9"))
+        assertFalse(lkm.opensOnGki())
+        val gki = gkiInstallChoices(parseGkiStatus(gkiStatus())!!, GkiLookup(null, GkiProblem.NotLinked))
+        assertTrue(gki.shown("Pixel 9"))
+        assertTrue(gki.opensOnGki())
     }
 
     @Test

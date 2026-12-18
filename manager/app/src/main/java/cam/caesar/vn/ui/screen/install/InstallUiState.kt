@@ -28,6 +28,11 @@ internal data class InstallUiState(
     val blockModulesValid: Boolean,
     /** GKI choices for this device (Y700 Gen5, Y900), or null while loading or without camd gki */
     val gki: GkiChoices? = null,
+    /** this device has a GKI side: show the LKM | GKI switch */
+    val hasGkiSide: Boolean = false,
+    /** the GKI side is open */
+    val gkiSide: Boolean = false,
+    val gkiMethod: GkiMethod? = null,
 )
 
 @Immutable
@@ -46,6 +51,11 @@ internal data class InstallScreenActions(
     val onSelectForceBackup: (Boolean) -> Unit,
     val onSelectBlockModules: (Boolean) -> Unit,
     val onBlockModulesChange: (String) -> Unit,
+    val onSelectSide: (gki: Boolean) -> Unit = {},
+    val onSelectGkiDirect: () -> Unit = {},
+    val onSelectGkiBootImage: () -> Unit = {},
     val onInstallGki: () -> Unit = {},
+    val onPatchGki: () -> Unit = {},
+    val onMessage: (String) -> Unit = {},
     val onUninstallGki: () -> Unit = {},
 )

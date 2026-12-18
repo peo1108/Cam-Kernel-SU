@@ -36,6 +36,7 @@ import cam.caesar.vn.ui.util.downloadBoot
 import cam.caesar.vn.ui.util.flashModule
 import cam.caesar.vn.ui.util.installBoot
 import cam.caesar.vn.ui.util.installGki
+import cam.caesar.vn.ui.util.patchGki
 import cam.caesar.vn.ui.util.uninstallGki
 import cam.caesar.vn.ui.util.restoreBoot
 import cam.caesar.vn.ui.util.uninstallPermanently
@@ -114,6 +115,10 @@ sealed class FlashIt : Parcelable {
         val infoUrl: String,
     ) : FlashIt()
 
+    /** A stock boot image with the GKI kernel put in, saved to Download: the [boot] file, or the ROM's at [url]. */
+    @Parcelize
+    data class PatchGki(val boot: Uri? = null, val url: String? = null) : FlashIt()
+
     /** The stock boot back: Cam loads as the LKM again. */
     @Parcelize
     data object UninstallGki : FlashIt()
@@ -182,6 +187,7 @@ fun flashIt(
         FlashIt.FlashRestore -> restoreBoot(onStdout, onStderr)
         FlashIt.FlashUninstall -> uninstallPermanently(onStdout, onStderr)
         is FlashIt.InstallGki -> installGki(flashIt.imageUrl, flashIt.imageSha256, flashIt.infoUrl, onStdout, onStderr)
+        is FlashIt.PatchGki -> patchGki(flashIt.boot, flashIt.url, onStdout, onStderr)
         FlashIt.UninstallGki -> uninstallGki(onStdout, onStderr)
     }
 }

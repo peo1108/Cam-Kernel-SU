@@ -35,26 +35,33 @@ object GkiRepository {
         runCatching { parseGkiStatus(camdStdout("gki status")) }.getOrNull()
     }
 
-    /** This device's kernel of this Manager's version (else the newest older one), or null. */
-    suspend fun findOffer(): GkiOffer? = withContext(Dispatchers.IO) {
-        if (!isNetworkAvailable(camApp) || !Account.isLinked()) return@withContext null
-        runCatching {
-            val feed = get(OTA_URL, noCache = true) ?: return@runCatching null
-            val builds = pickPerTarget(
-                parseGkiBuilds(feed, includePrereleases = SettingsRepositoryImpl().betaUpdates),
-                BuildConfig.VERSION_CODE.toLong(),
-            )
-            val device = device()
-            builds.firstNotNullOfOrNull { build ->
-                val info = get(build.infoUrl)?.let(::parseGkiKernelInfo)
-                info?.takeIf { it.matches(device) }?.let { GkiOffer(build, it) }
-            }
-        }.onFailure { Log.w(TAG, "find GKI kernel failed", it) }.getOrNull()
+    /** This device's kernel of this Manager's version (else the newest older one), or why not. */
+    suspend fun lookup(): GkiLookup = withContext(Dispatchers.IO) {
+        val device = device()
+        lookup { it.matches(device) }
     }
 
-    suspend fun choices(): GkiChoices {
-        val status = status() ?: return gkiChoices(null, null)
-        return gkiChoices(status, findOffer())
+    suspend fun findOffer(): GkiOffer? = lookup().offer
+
+    /** The kernel for a stock boot image with this sha256, whatever this device is. Blocking. */
+    fun findForBoot(sha256: String): GkiLookup = lookup { it.stockBootSha256.equals(sha256, ignoreCase = true) }
+
+    private fun lookup(fits: (GkiKernelInfo) -> Boolean): GkiLookup {
+        if (!Account.isLinked()) return GkiLookup(null, GkiProblem.NotLinked)
+        if (!isNetworkAvailable(camApp)) return GkiLookup(null, GkiProblem.Offline)
+        return runCatching {
+            val feed = get(OTA_URL, noCache = true) ?: throw IOException("no release feed")
+            lookupGki(
+                parseGkiBuilds(feed, includePrereleases = true),
+                BuildConfig.VERSION_CODE.toLong(),
+                SettingsRepositoryImpl().betaUpdates,
+                infoOf = { get(it.infoUrl)?.let(::parseGkiKernelInfo) },
+                fits = fits,
+            )
+        }.getOrElse {
+            Log.w(TAG, "find GKI kernel failed", it)
+            GkiLookup(null, GkiProblem.FeedFailed)
+        }
     }
 
     private fun get(url: String, noCache: Boolean = false): String? {

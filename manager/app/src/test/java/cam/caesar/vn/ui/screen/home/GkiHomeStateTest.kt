@@ -35,7 +35,7 @@ class GkiHomeStateTest {
 
     private val offer = GkiOffer(
         GkiBuild("y700g5-088", 33391, "gki-y700g5-088-33391.Image.xz", "u", 1, null, "gki-y700g5-088-33391.json", "i"),
-        GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", "r", 33391, "new"),
+        GkiKernelInfo("y700g5-088", "TB323FU", "2.0.12.088", "r", 33391, "new", "s"),
     )
 
     private fun choices(

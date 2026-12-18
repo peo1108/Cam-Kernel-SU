@@ -40,6 +40,19 @@ internal sealed class InstallMethod : Parcelable {
     open val summary: String? = null
 }
 
+/** What the GKI side of the Install page can do. */
+@Parcelize
+internal sealed class GkiMethod : Parcelable {
+    /** a stock boot image file -> a patched one in Download */
+    data class PatchFile(val uri: Uri, val name: String?) : GkiMethod()
+
+    /** the boot image of the ROM at [url] -> a patched one in Download */
+    data class PatchDownload(val url: String) : GkiMethod()
+
+    /** write the running slot's boot */
+    data object Direct : GkiMethod()
+}
+
 fun isKoFile(context: Context, uri: Uri): Boolean {
     val seg = uri.lastPathSegment ?: ""
     if (seg.endsWith(".ko", ignoreCase = true)) return true

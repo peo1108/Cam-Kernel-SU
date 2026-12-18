@@ -22,6 +22,8 @@ data class GkiBuild(
     val imageSha256: String?,
     val infoName: String,
     val infoUrl: String,
+    /** from a beta release */
+    val prerelease: Boolean = false,
 )
 
 /** gki-<target>-<version>.json */
@@ -32,7 +34,12 @@ data class GkiKernelInfo(
     val release: String,
     val camVersion: Long,
     val sourceId: String,
+    /** the stock boot partition this kernel goes into */
+    val stockBootSha256: String,
 )
+
+/** ro.product.model of the devices in gki/targets.json: the Install page has a GKI side on these. */
+val GKI_MODELS = setOf("TB323FU", "TB522FU")
 
 /** What the device says: ro.product.model, ro.build.display.id, uname -r. */
 data class GkiDevice(val model: String, val displayId: String, val release: String)
@@ -66,6 +73,7 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
                     ?.removePrefix("sha256:")?.lowercase(),
                 infoName = infoName,
                 infoUrl = info.getString("browser_download_url"),
+                prerelease = release.optBoolean("prerelease"),
             )
         }
     }
@@ -90,6 +98,7 @@ fun parseGkiKernelInfo(json: String): GkiKernelInfo? = runCatching {
         release = o.getString("release"),
         camVersion = o.getLong("cam_version"),
         sourceId = o.getString("source_id"),
+        stockBootSha256 = o.getString("stock_boot_sha256"),
     )
 }.getOrNull()
 
@@ -98,3 +107,62 @@ fun GkiKernelInfo.matches(device: GkiDevice): Boolean =
     model == device.model &&
         device.displayId.split('_').any { it == rom } &&
         release == device.release
+
+/** Why there is no kernel to write. */
+enum class GkiProblem {
+    NotLinked,
+    Offline,
+    FeedFailed,
+
+    /** only beta releases have one, and beta updates are off */
+    BetaOnly,
+
+    /** only kernels newer than this Manager */
+    UpdateApp,
+
+    /** none for this device, ROM and stock kernel */
+    NotForRom,
+
+    /** another kernel is in boot and no stock copy was kept (written with fastboot, say) */
+    NoStockBoot,
+}
+
+/** The kernel to offer, or why there is none. */
+data class GkiLookup(
+    val offer: GkiOffer?,
+    val problem: GkiProblem? = null,
+    /** the feed has this newer one, for a newer Manager */
+    val newerVersion: Long? = null,
+)
+
+/**
+ * Finds the kernel for which [fits] is true: the one of [managerVersion], else the newest older
+ * one. [builds] includes pre-releases; they count only with [includePrereleases], but a kernel
+ * that only they have is reported as [GkiProblem.BetaOnly]. [infoOf] reads a build's .json.
+ */
+fun lookupGki(
+    builds: List<GkiBuild>,
+    managerVersion: Long,
+    includePrereleases: Boolean,
+    infoOf: (GkiBuild) -> GkiKernelInfo?,
+    fits: (GkiKernelInfo) -> Boolean,
+): GkiLookup {
+    val infos = mutableMapOf<GkiBuild, GkiKernelInfo?>()
+    fun find(list: List<GkiBuild>, upTo: Long): GkiOffer? = pickPerTarget(list, upTo).firstNotNullOfOrNull { build ->
+        infos.getOrPut(build) { infoOf(build) }?.takeIf(fits)?.let { GkiOffer(build, it) }
+    }
+
+    val allowed = builds.filter { includePrereleases || !it.prerelease }
+    val offer = find(allowed, managerVersion)
+    if (offer != null) {
+        val newest = allowed.filter { it.target == offer.build.target }.maxOf { it.camVersion }
+        return GkiLookup(offer, newerVersion = newest.takeIf { it > offer.build.camVersion })
+    }
+    find(allowed, Long.MAX_VALUE)?.let {
+        return GkiLookup(null, GkiProblem.UpdateApp, it.build.camVersion)
+    }
+    if (!includePrereleases && find(builds, Long.MAX_VALUE) != null) {
+        return GkiLookup(null, GkiProblem.BetaOnly)
+    }
+    return GkiLookup(null, GkiProblem.NotForRom)
+}

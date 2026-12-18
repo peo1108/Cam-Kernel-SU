@@ -28,7 +28,9 @@ import cam.caesar.vn.data.model.visible
 import cam.caesar.vn.data.repository.SettingsRepositoryImpl
 import cam.caesar.vn.camApp
 import cam.caesar.vn.files.shellQuote
+import cam.caesar.vn.gki.GkiProblem
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.messageRes
 import cam.caesar.vn.ui.screen.install.SeedApp
 import cam.caesar.vn.ui.screen.install.isValidSeedPackageName
 import cam.caesar.vn.ui.util.module.readModuleIdFromZip
@@ -37,6 +39,7 @@ import org.json.JSONArray
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 /**
@@ -317,6 +320,18 @@ fun installGki(
     infoUrl: String,
     onStdout: (String) -> Unit,
     onStderr: (String) -> Unit,
+): FlashResult = withGkiKernel(imageUrl, imageSha256, infoUrl, onStdout) { image, info ->
+    val cmd = "gki install-kernel ${image.absolutePath} --info ${info.absolutePath}"
+    FlashResult(flashWithIO("${getCamDaemonPath()} $cmd", onStdout, onStderr))
+}
+
+/** Runs [block] with the kernel and its .json downloaded, and deletes them afterwards. */
+private fun withGkiKernel(
+    imageUrl: String,
+    imageSha256: String?,
+    infoUrl: String,
+    onStdout: (String) -> Unit,
+    block: (image: File, info: File) -> FlashResult,
 ): FlashResult {
     val image = File(camApp.cacheDir, "gki-kernel.Image.xz")
     val info = File(camApp.cacheDir, "gki-kernel.json")
@@ -324,18 +339,77 @@ fun installGki(
         onStdout("- Downloading ${imageUrl.substringAfterLast('/')}")
         GkiRepository.download(infoUrl, info, null) {}
         GkiRepository.download(imageUrl, image, imageSha256, onStdout)
-        val result = flashWithIO(
-            "${getCamDaemonPath()} gki install-kernel ${image.absolutePath} --info ${info.absolutePath}",
-            onStdout,
-            onStderr,
-        )
-        return FlashResult(result)
+        return block(image, info)
     } catch (e: Exception) {
         return FlashResult(-1, e.message ?: "Download failed", false)
     } finally {
         image.delete()
         info.delete()
     }
+}
+
+/**
+ * Puts the GKI kernel into a stock boot image and saves the result to Download (`camd gki patch`);
+ * no partition is written. The image is the [boot] file, or the boot partition of the ROM at
+ * [url]. Its sha256 picks the kernel, so it may be another supported ROM's.
+ */
+fun patchGki(
+    boot: Uri?,
+    url: String?,
+    onStdout: (String) -> Unit,
+    onStderr: (String) -> Unit,
+): FlashResult {
+    val bootFile = File(camApp.cacheDir, "gki-boot.img")
+    try {
+        if (boot != null) {
+            val input = camApp.contentResolver.openInputStream(boot)
+                ?: return FlashResult(-1, "Cannot open $boot", false)
+            input.use { from -> bootFile.outputStream().use { from.copyTo(it) } }
+        } else {
+            onStdout("- Downloading and extracting boot image")
+            DataSourceChannel(newDownloadClient(), url!!).use { channel ->
+                val magic = readMagic(channel)
+                val image = ExtractImage(bootFile, onStdout)
+                if (magic == "CrAU") image.consumePayload(channel, "boot") else image.consume(channel, "boot")
+            }
+        }
+        val sha256 = sha256Of(bootFile)
+        onStdout("- boot sha256: $sha256")
+        val lookup = GkiRepository.findForBoot(sha256)
+        val offer = lookup.offer ?: return FlashResult(
+            -1,
+            camApp.getString(
+                // no kernel goes into this image: patched already, or a ROM Cam has no kernel for
+                if (lookup.problem == GkiProblem.NotForRom) R.string.gki_patch_not_stock
+                else lookup.problem!!.messageRes()
+            ),
+            false,
+        )
+        onStdout("- ROM ${offer.info.rom} (${offer.info.model}), Cam ${offer.info.camVersion}")
+        return withGkiKernel(offer.build.imageUrl, offer.build.imageSha256, offer.build.infoUrl, onStdout) { image, info ->
+            val out = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val cmd = "gki patch ${bootFile.absolutePath} --kernel ${image.absolutePath} --info ${info.absolutePath} -o $out"
+            FlashResult(flashWithIO("${getCamDaemonPath()} $cmd", onStdout, onStderr), false)
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "patch GKI boot failed", e)
+        return FlashResult(-1, e.message ?: "Patch failed", false)
+    } finally {
+        bootFile.delete()
+    }
+}
+
+private fun sha256Of(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            digest.update(buf, 0, n)
+        }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
 /** Writes the stock boot copy back (`camd gki restore`): the LKM loads again after a reboot. */

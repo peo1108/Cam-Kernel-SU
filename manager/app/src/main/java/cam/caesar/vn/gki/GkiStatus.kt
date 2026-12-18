@@ -57,6 +57,9 @@ fun parseGkiStatus(json: String): GkiStatus? = runCatching {
 /** A kernel from the feed that fits this device, with what its .json says. */
 data class GkiOffer(val build: GkiBuild, val info: GkiKernelInfo)
 
+/** What writing the offered kernel to the running slot means; going by the version number. */
+enum class GkiAction { Install, Update, Reinstall, Downgrade }
+
 /** What the Install page and Home can offer. */
 data class GkiChoices(
     /** running Cam as built in (GKI) rather than the LKM */
@@ -64,7 +67,7 @@ data class GkiChoices(
     val offer: GkiOffer?,
     /** LKM now: write the offered kernel over the stock boot */
     val canInstall: Boolean,
-    /** Cam's GKI now, and the offered kernel is another build */
+    /** Cam's GKI now, and the offered kernel has other Cam sources: worth a card on Home */
     val canUpdate: Boolean,
     /** the stock boot copy is there to go back to the LKM */
     val canUninstall: Boolean,
@@ -72,10 +75,42 @@ data class GkiChoices(
     val rebootPending: Boolean,
     /** the first boot after the flash did not run the kernel that was written */
     val checkFailed: GkiCheck?,
+    /** version of the running Cam kernel side */
+    val runningVersion: Long = 0,
+    /** what the offered kernel would do; null: nothing to write, see [problem] */
+    val directAction: GkiAction? = null,
+    val problem: GkiProblem? = null,
+    /** a newer kernel waits for a newer Manager */
+    val newerVersion: Long? = null,
+    /** the feed has not answered yet */
+    val checking: Boolean = false,
 )
 
-/** Anything to show: a kernel for this device, or Cam's GKI is (being) installed. */
-fun GkiChoices.shown(): Boolean = offer != null || canUninstall || rebootPending || checkFailed != null
+/** The Install page has a GKI side: a device Cam builds kernels for, or Cam's GKI is (being) installed. */
+fun GkiChoices.shown(model: String): Boolean =
+    model in GKI_MODELS || offer != null || canUninstall || rebootPending || checkFailed != null
+
+/** Open the Install page on the GKI side: it runs, waits for a reboot, or failed (go back there). */
+fun GkiChoices.opensOnGki(): Boolean = runningGki || rebootPending || checkFailed != null
+
+/** For the Install page: what can be written now, or why not. [lookup] null: the feed has not answered yet. */
+fun gkiInstallChoices(status: GkiStatus, lookup: GkiLookup?): GkiChoices {
+    // camd packs into the stock copy; without one only an LKM device still has the stock boot
+    val hasStock = status.lkm || status.stockBackup
+    val offer = lookup?.offer
+    return gkiChoices(status, offer).copy(
+        directAction = when {
+            status.pending || offer == null || !hasStock -> null
+            status.lkm -> GkiAction.Install
+            offer.info.camVersion > status.version -> GkiAction.Update
+            offer.info.camVersion == status.version -> GkiAction.Reinstall
+            else -> GkiAction.Downgrade
+        },
+        problem = if (offer != null && !hasStock) GkiProblem.NoStockBoot else lookup?.problem,
+        newerVersion = lookup?.newerVersion,
+        checking = lookup == null,
+    )
+}
 
 fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
     if (status == null) return GkiChoices(false, offer, false, false, false, false, null)
@@ -90,5 +125,6 @@ fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
         canUninstall = status.stockBackup && (runningGki || status.pending),
         rebootPending = status.pending,
         checkFailed = status.check?.takeIf { !it.ok },
+        runningVersion = status.version,
     )
 }

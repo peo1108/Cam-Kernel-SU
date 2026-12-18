@@ -208,7 +208,8 @@
     <string name="gki_problem_feed">Could not read the release list, open this page again to retry</string>
     <string name="gki_problem_beta_only">Only beta releases have a GKI kernel: turn on Beta updates in Settings</string>
     <string name="gki_problem_update_app">The GKI kernel is newer than this app: update the app first</string>
-    <string name="gki_problem_rom">No GKI kernel for this ROM yet</string>
+    <string name="gki_problem_rom">No GKI kernel for this device yet: ROM %1$s, kernel %2$s</string>
+    <string name="gki_problem_none_open">No Cam release open to this account has a GKI kernel yet. A new release opens to members after a waiting time</string>
     <string name="gki_problem_no_stock">No stock boot copy on this device: flash the stock boot with fastboot first</string>
     <string name="gki_patch_not_stock">No GKI kernel for this boot image: it is not stock, or its ROM is not supported</string>
     <string name="gki_download_no_boot">No boot partition found in the image</string>

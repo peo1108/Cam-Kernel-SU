@@ -151,7 +151,8 @@
     <string name="gki_problem_feed">Không đọc được danh sách bản phát hành, mở lại trang này để thử lại</string>
     <string name="gki_problem_beta_only">Kernel GKI mới chỉ có ở bản thử nghiệm: bật \"Nhận bản thử nghiệm\" trong Cài đặt</string>
     <string name="gki_problem_update_app">Kernel GKI mới hơn app: cập nhật app trước</string>
-    <string name="gki_problem_rom">Chưa có kernel GKI cho ROM này</string>
+    <string name="gki_problem_rom">Chưa có kernel GKI cho máy này: ROM %1$s, kernel %2$s</string>
+    <string name="gki_problem_none_open">Các bản Cam đã mở cho tài khoản này chưa có kernel GKI. Bản mới mở cho thành viên sau một thời gian chờ</string>
     <string name="gki_problem_no_stock">Máy không còn bản boot gốc: ghi lại boot gốc bằng fastboot trước</string>
     <string name="gki_patch_not_stock">Không có kernel GKI cho file boot này: file không phải bản gốc, hoặc ROM chưa được hỗ trợ</string>
     <string name="gki_download_no_boot">Không tìm thấy phân vùng boot trong file</string>

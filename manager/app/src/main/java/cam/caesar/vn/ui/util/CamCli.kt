@@ -30,6 +30,7 @@ import cam.caesar.vn.camApp
 import cam.caesar.vn.files.shellQuote
 import cam.caesar.vn.gki.GkiProblem
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.bootKernelSha256
 import cam.caesar.vn.gki.messageRes
 import cam.caesar.vn.ui.screen.install.SeedApp
 import cam.caesar.vn.ui.screen.install.isValidSeedPackageName
@@ -375,7 +376,7 @@ fun patchGki(
         }
         val sha256 = sha256Of(bootFile)
         onStdout("- boot sha256: $sha256")
-        val lookup = GkiRepository.findForBoot(sha256)
+        val lookup = GkiRepository.findForBoot(sha256, bootKernelSha256(bootFile))
         val offer = lookup.offer ?: return FlashResult(
             -1,
             camApp.getString(
@@ -385,7 +386,7 @@ fun patchGki(
             ),
             false,
         )
-        onStdout("- ROM ${offer.info.rom} (${offer.info.model}), Cam ${offer.info.camVersion}")
+        onStdout("- ${offer.info.model}, stock kernel of ROM ${offer.info.rom}, Cam ${offer.info.camVersion}")
         return withGkiKernel(offer.build.imageUrl, offer.build.imageSha256, offer.build.infoUrl, onStdout) { image, info ->
             val out = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
             val cmd = "gki patch ${bootFile.absolutePath} --kernel ${image.absolutePath} --info ${info.absolutePath} -o $out"

@@ -38,15 +38,18 @@ object GkiRepository {
     /** This device's kernel of this Manager's version (else the newest older one), or why not. */
     suspend fun lookup(): GkiLookup = withContext(Dispatchers.IO) {
         val device = device()
-        lookup { it.matches(device) }
+        lookup(sharesKernel = { it.sharesKernelWith(device) }) { it.matches(device) }
     }
 
     suspend fun findOffer(): GkiOffer? = lookup().offer
 
-    /** The kernel for a stock boot image with this sha256, whatever this device is. Blocking. */
-    fun findForBoot(sha256: String): GkiLookup = lookup { it.stockBootSha256.equals(sha256, ignoreCase = true) }
+    /** The kernel for a stock boot image, by its sha256 or that of the kernel in it, whatever this device is. Blocking. */
+    fun findForBoot(sha256: String, kernelSha256: String?): GkiLookup =
+        lookup(sharesKernel = { kernelSha256 != null && it.stockKernelSha256.equals(kernelSha256, ignoreCase = true) }) {
+            it.stockBootSha256.equals(sha256, ignoreCase = true)
+        }
 
-    private fun lookup(fits: (GkiKernelInfo) -> Boolean): GkiLookup {
+    private fun lookup(sharesKernel: (GkiKernelInfo) -> Boolean, fits: (GkiKernelInfo) -> Boolean): GkiLookup {
         if (!Account.isLinked()) return GkiLookup(null, GkiProblem.NotLinked)
         if (!isNetworkAvailable(camApp)) return GkiLookup(null, GkiProblem.Offline)
         return runCatching {
@@ -56,6 +59,7 @@ object GkiRepository {
                 BuildConfig.VERSION_CODE.toLong(),
                 SettingsRepositoryImpl().betaUpdates,
                 infoOf = { get(it.infoUrl)?.let(::parseGkiKernelInfo) },
+                sharesKernel = sharesKernel,
                 fits = fits,
             )
         }.getOrElse {

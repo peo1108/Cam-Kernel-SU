@@ -106,6 +106,8 @@ class GkiCatalogTest {
             "release": "$release088", "version": "Linux version ...", "cam_version": 33390,
             "source_id": "abc", "kernel_sha256": "cd", "stock_boot_sha256": "ef"}"""
         assertEquals(info, parseGkiKernelInfo(json))
+        val shared = json.replace("\"cam_version\"", "\"stock_kernel_sha256\": \"c77d\", \"cam_version\"")
+        assertEquals("c77d", parseGkiKernelInfo(shared)?.stockKernelSha256)
         assertNull(parseGkiKernelInfo("""{"target": "y700g5-088"}"""))
     }
 
@@ -167,7 +169,74 @@ class GkiCatalogTest {
     @Test
     fun lookupForAnotherRomOrAnEmptyFeed() {
         assertEquals(GkiProblem.NotForRom, lookup(build(33400, target = "y700g5-043")).problem)
-        assertEquals(GkiProblem.NotForRom, lookup().problem)
+        // an account that cannot see the release with the kernels yet is not told its ROM is the reason
+        assertEquals(GkiProblem.NoneOpen, lookup().problem)
+    }
+
+    @Test
+    fun unreadableInfoIsNotBlamedOnTheRom() {
+        val r = lookupGki(listOf(build(33400)), 33400, false, infoOf = { null }, fits = { true })
+        assertEquals(GkiProblem.FeedFailed, r.problem)
+    }
+
+    /** ZUXOS 2.0.12.043: not in targets.json, with the stock kernel of 088 (report RN7P6QU). */
+    private val otherRom = device.copy(displayId = "TB323FU_CN_OPEN_USER_Q00020.0_A16_ZUXOS_2.0.12.043_ST_260515")
+
+    @Test
+    fun anotherRomWithTheSameKernelTakesIt() {
+        val shared = info.copy(stockKernelSha256 = "c77d")
+        assertFalse(shared.matches(otherRom))
+        assertTrue(shared.sharesKernelWith(otherRom))
+        // releases up to 1.2.7 do not name the stock kernel, so camd could not check it
+        assertFalse(info.sharesKernelWith(otherRom))
+        assertFalse(shared.sharesKernelWith(otherRom.copy(model = "TB322FC")))
+        assertFalse(shared.sharesKernelWith(otherRom.copy(release = "6.12.38-android16-5-gdeadbeef-ab14000000-4k")))
+    }
+
+    @Test
+    fun thisRomsKernelComesBeforeASharedOne() {
+        val builds = listOf(build(33400, target = "y700g5-043"), build(33400))
+        fun find(device: GkiDevice) = lookupGki(
+            builds, 33400, false,
+            infoOf = {
+                info.copy(target = it.target, rom = if (it.target == "y700g5-088") "2.0.12.088" else "2.0.11.043", stockKernelSha256 = "c77d")
+            },
+            sharesKernel = { it.sharesKernelWith(device) },
+            fits = { it.matches(device) },
+        )
+        assertEquals("y700g5-088", find(device).offer?.info?.target)
+        assertEquals("y700g5-043", find(otherRom).offer?.info?.target)
+        assertEquals(GkiProblem.NotForRom, find(otherRom.copy(model = "TB322FC")).problem)
+    }
+
+    @Test
+    fun romComesFromTheDisplayId() {
+        assertEquals("2.0.12.088", device.rom)
+        assertEquals("2.0.12.043", otherRom.rom)
+        assertEquals("BQ2A.250831.001", device.copy(displayId = "BQ2A.250831.001").rom)
+    }
+
+    @Test
+    fun readsTheKernelOfABootImage() {
+        val kernel = ByteArray(5000) { it.toByte() }
+        val image = ByteArray(16384)
+        "ANDROID!".toByteArray().copyInto(image)
+        image[8] = (kernel.size and 0xff).toByte()
+        image[9] = (kernel.size shr 8).toByte()
+        image[40] = 4
+        kernel.copyInto(image, 4096)
+        val file = java.io.File.createTempFile("boot", ".img")
+        try {
+            file.writeBytes(image)
+            val want = java.security.MessageDigest.getInstance("SHA-256").digest(kernel).joinToString("") { "%02x".format(it) }
+            assertEquals(want, bootKernelSha256(file))
+            file.writeBytes(image.copyOf(6000))
+            assertNull(bootKernelSha256(file))
+            file.writeBytes(ByteArray(10))
+            assertNull(bootKernelSha256(file))
+        } finally {
+            file.delete()
+        }
     }
 
     @Test

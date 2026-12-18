@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import cam.caesar.vn.R
 import cam.caesar.vn.gki.GkiAction
 import cam.caesar.vn.gki.GkiChoices
+import cam.caesar.vn.gki.GkiProblem
+import cam.caesar.vn.gki.GkiRepository
 import cam.caesar.vn.gki.RootInstall
 import cam.caesar.vn.gki.RootNote
 import cam.caesar.vn.gki.messageRes
@@ -205,13 +207,17 @@ internal fun GkiOptions(gki: GkiChoices, method: GkiMethod?, actions: InstallScr
 private fun directSummary(gki: GkiChoices): String {
     val version = gki.offer?.info?.camVersion ?: 0
     val action = when (gki.directAction) {
-        GkiAction.Install -> stringResource(R.string.gki_direct_install, version, gki.offer?.info?.rom.orEmpty())
+        GkiAction.Install -> stringResource(R.string.gki_direct_install, version, GkiRepository.device().rom)
         GkiAction.Update -> stringResource(R.string.gki_direct_update, gki.runningVersion, version)
         GkiAction.Reinstall -> stringResource(R.string.gki_direct_reinstall, version)
         GkiAction.Downgrade -> stringResource(R.string.gki_direct_downgrade, gki.runningVersion, version)
         null -> return when {
             gki.rebootPending -> stringResource(R.string.gki_reboot_pending)
             gki.checking -> stringResource(R.string.gki_checking)
+            gki.problem == GkiProblem.NotForRom -> {
+                val device = GkiRepository.device()
+                stringResource(R.string.gki_problem_rom, device.rom, device.release)
+            }
             else -> gki.problem?.let { stringResource(it.messageRes()) }.orEmpty()
         }
     }

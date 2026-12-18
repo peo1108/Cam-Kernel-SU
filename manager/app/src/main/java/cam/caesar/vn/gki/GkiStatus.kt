@@ -36,6 +36,8 @@ data class GkiStatus(
     val bootIsStock: Boolean? = null,
     /** kernel modules the LKM's options block at boot, comma-separated */
     val blockModules: String = "",
+    /** camd can rebuild this ROM's stock init_boot, which removing the LKM takes */
+    val initBootKnown: Boolean = true,
 )
 
 fun parseGkiStatus(json: String): GkiStatus? = runCatching {
@@ -66,6 +68,8 @@ fun parseGkiStatus(json: String): GkiStatus? = runCatching {
         initBootLkmVersion = if (o.isNull("init_boot_lkm_version")) null else o.getLong("init_boot_lkm_version"),
         bootIsStock = if (o.isNull("boot_is_stock")) null else o.getBoolean("boot_is_stock"),
         blockModules = o.optString("block_modules"),
+        // a camd that does not say only installs on ROMs it knows
+        initBootKnown = o.optBoolean("init_boot_known", true),
     )
 }.getOrNull()
 
@@ -191,7 +195,7 @@ fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
         rebootPending = status.pending,
         checkFailed = status.check?.takeIf { !it.ok },
         runningVersion = status.version,
-        canRemoveLkm = ownGki && status.stable && !status.pending && status.initBootLkm == true,
+        canRemoveLkm = ownGki && status.stable && !status.pending && status.initBootLkm == true && status.initBootKnown,
         lkmRemoved = runningGki && status.initBootLkm == false,
         blockModules = status.blockModules,
         lkmInstall = status.lkmInstall(),

@@ -185,6 +185,13 @@ class GkiStatusTest {
     }
 
     @Test
+    fun lkmStaysOnARomWhoseInitBootIsNotKnown() {
+        fun known(value: Boolean) = withLkm("true", stable = true).removeSuffix("}") + """, "init_boot_known": $value}"""
+        assertTrue(gkiChoices(parseGkiStatus(known(true)), null).canRemoveLkm)
+        assertFalse(gkiChoices(parseGkiStatus(known(false)), null).canRemoveLkm)
+    }
+
+    @Test
     fun removedLkmIsKnownFromInitBoot() {
         val c = gkiChoices(parseGkiStatus(withLkm("false", stable = true)), null)
         assertFalse(c.canRemoveLkm)

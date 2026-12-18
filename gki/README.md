@@ -90,6 +90,23 @@ ROM and stock kernel, and runs
 which packs the kernel into the kept stock boot (`gki_pack.rs`, the same bytes as
 `pack_boot.py`) and writes it as `flash` does. Uninstalling runs `camd gki restore`.
 
+## Without the LKM in init_boot
+
+Once the installed GKI has reached boot-completed twice (`gki_boots.json`), the Install page offers
+
+    camd gki remove-lkm
+
+It writes the stock `init_boot` back, so only `boot` differs from the ROM. No backup or download
+is needed: the patched image still holds every stock file, and
+`userspace/camd/src/stock_init_boot/<target>.txt` has the cpio headers that put them back in the
+ROM's order. The result must have the `stock_init_boot_sha256` of `targets.json`, or nothing is
+written. `camd gki restore` installs the LKM again (with its old options) before it writes the
+stock boot.
+
+Every ROM in `targets.json` needs its recipe (`test_targets.py` checks; needs `pip install lz4`):
+
+    python -X utf8 gki/ramdisk_recipe.py <target> gki/out/<target>-stock/init_boot.img
+
 The same page patches a stock boot image (a file, or the `boot` of a ROM link) without writing
 any partition; the kernel is the one whose `stock_boot_sha256` matches the image:
 

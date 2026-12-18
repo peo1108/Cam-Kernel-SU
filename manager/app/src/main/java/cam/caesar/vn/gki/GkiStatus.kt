@@ -26,6 +26,16 @@ data class GkiStatus(
     /** written but not booted yet */
     val pending: Boolean,
     val check: GkiCheck?,
+    /** the running GKI is Cam's, checked, and booted often enough to do without the LKM */
+    val stable: Boolean = false,
+    /** the LKM is in init_boot; null: not known */
+    val initBootLkm: Boolean? = null,
+    /** its version; null: patched before camd wrote it there */
+    val initBootLkmVersion: Long? = null,
+    /** boot holds the stock kernel again; null: no stock copy to compare with */
+    val bootIsStock: Boolean? = null,
+    /** kernel modules the LKM's options block at boot, comma-separated */
+    val blockModules: String = "",
 )
 
 fun parseGkiStatus(json: String): GkiStatus? = runCatching {
@@ -51,8 +61,51 @@ fun parseGkiStatus(json: String): GkiStatus? = runCatching {
         installed = installed,
         pending = o.optJSONObject("pending") != null,
         check = check,
+        stable = o.optBoolean("stable"),
+        initBootLkm = if (o.isNull("init_boot_lkm")) null else o.getBoolean("init_boot_lkm"),
+        initBootLkmVersion = if (o.isNull("init_boot_lkm_version")) null else o.getLong("init_boot_lkm_version"),
+        bootIsStock = if (o.isNull("boot_is_stock")) null else o.getBoolean("boot_is_stock"),
+        blockModules = o.optString("block_modules"),
     )
 }.getOrNull()
+
+/** What the Root type card says beside the version of an installed root type. */
+enum class RootNote {
+    /** the LKM waits in init_boot while the GKI runs */
+    Standby,
+
+    /** written, runs after a reboot */
+    RebootPending,
+
+    /** written, but the boot after it ran something else */
+    DidNotBoot,
+
+    /** still running, gone after a reboot */
+    Removed,
+}
+
+/** One root type on the device. [version] null: installed, version not known. */
+data class RootInstall(val installed: Boolean, val version: Long? = null, val note: RootNote? = null)
+
+/** GKI uninstalled in this boot: it still runs, boot is stock already. */
+private val GkiStatus.gkiRemoved get() = !lkm && !pending && bootIsStock == true
+
+/** The LKM; null when init_boot could not be read. */
+fun GkiStatus.lkmInstall(): RootInstall? = when {
+    lkm -> RootInstall(true, version)
+    initBootLkm == null -> null
+    !initBootLkm -> RootInstall(false)
+    gkiRemoved -> RootInstall(true, initBootLkmVersion, RootNote.RebootPending)
+    else -> RootInstall(true, initBootLkmVersion, RootNote.Standby)
+}
+
+fun GkiStatus.gkiInstall(): RootInstall = when {
+    pending -> RootInstall(true, installed?.camVersion, RootNote.RebootPending)
+    gkiRemoved -> RootInstall(true, version, RootNote.Removed)
+    !lkm -> RootInstall(true, version)
+    check?.ok == false && bootIsStock != true -> RootInstall(true, installed?.camVersion, RootNote.DidNotBoot)
+    else -> RootInstall(false)
+}
 
 /** A kernel from the feed that fits this device, with what its .json says. */
 data class GkiOffer(val build: GkiBuild, val info: GkiKernelInfo)
@@ -84,6 +137,15 @@ data class GkiChoices(
     val newerVersion: Long? = null,
     /** the feed has not answered yet */
     val checking: Boolean = false,
+    /** GKI proved stable and the LKM is still in init_boot: it can go (`camd gki remove-lkm`) */
+    val canRemoveLkm: Boolean = false,
+    /** GKI runs without the LKM as the way back; going back installs it first */
+    val lkmRemoved: Boolean = false,
+    /** modules that stop being blocked when the LKM goes; empty: none */
+    val blockModules: String = "",
+    /** for the Root type card; [lkmInstall] null: not known */
+    val lkmInstall: RootInstall? = null,
+    val gkiInstall: RootInstall? = null,
 )
 
 /** The Install page has a GKI side: a device Cam builds kernels for, or Cam's GKI is (being) installed. */
@@ -126,5 +188,10 @@ fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
         rebootPending = status.pending,
         checkFailed = status.check?.takeIf { !it.ok },
         runningVersion = status.version,
+        canRemoveLkm = ownGki && status.stable && !status.pending && status.initBootLkm == true,
+        lkmRemoved = runningGki && status.initBootLkm == false,
+        blockModules = status.blockModules,
+        lkmInstall = status.lkmInstall(),
+        gkiInstall = status.gkiInstall(),
     )
 }

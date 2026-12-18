@@ -58,4 +58,5 @@ internal data class InstallScreenActions(
     val onPatchGki: () -> Unit = {},
     val onMessage: (String) -> Unit = {},
     val onUninstallGki: () -> Unit = {},
+    val onRemoveGkiLkm: () -> Unit = {},
 )

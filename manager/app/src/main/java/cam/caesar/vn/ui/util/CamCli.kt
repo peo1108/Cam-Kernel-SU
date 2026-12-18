@@ -311,7 +311,7 @@ fun restoreBoot(
 
 /**
  * Downloads a GKI kernel and its .json from the release feed and lets camd write it over the
- * stock boot copy (`camd gki install-kernel`). The init_boot keeps loading the LKM, which steps
+ * stock boot copy (`camd gki install-kernel`). init_boot is left as it is: an LKM in it steps
  * aside once the kernel has Cam built in.
  */
 fun installGki(
@@ -412,7 +412,14 @@ private fun sha256Of(file: File): String {
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-/** Writes the stock boot copy back (`camd gki restore`): the LKM loads again after a reboot. */
+/** Writes the stock init_boot back (`camd gki remove-lkm`): only boot still differs from the ROM. */
+fun removeGkiLkm(onStdout: (String) -> Unit, onStderr: (String) -> Unit): FlashResult =
+    FlashResult(flashWithIO("${getCamDaemonPath()} gki remove-lkm", onStdout, onStderr))
+
+/**
+ * Writes the stock boot copy back (`camd gki restore`): the LKM loads again after a reboot. camd
+ * puts the LKM into init_boot first when it was removed.
+ */
 fun uninstallGki(onStdout: (String) -> Unit, onStderr: (String) -> Unit): FlashResult =
     FlashResult(flashWithIO("${getCamDaemonPath()} gki restore", onStdout, onStderr))
 

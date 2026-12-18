@@ -396,6 +396,7 @@ fun InstallScreen() {
             }
         },
         onUninstallGki = { navigator.push(Route.Flash(FlashIt.UninstallGki)) },
+        onRemoveGkiLkm = { navigator.push(Route.Flash(FlashIt.RemoveGkiLkm)) },
     )
 
     InstallScreenMiuix(state, actions, miuixSnackbarHost)

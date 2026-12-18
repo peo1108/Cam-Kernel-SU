@@ -38,6 +38,7 @@ import cam.caesar.vn.ui.util.installBoot
 import cam.caesar.vn.ui.util.installGki
 import cam.caesar.vn.ui.util.patchGki
 import cam.caesar.vn.ui.util.uninstallGki
+import cam.caesar.vn.ui.util.removeGkiLkm
 import cam.caesar.vn.ui.util.restoreBoot
 import cam.caesar.vn.ui.util.uninstallPermanently
 import java.io.File
@@ -122,6 +123,10 @@ sealed class FlashIt : Parcelable {
     /** The stock boot back: Cam loads as the LKM again. */
     @Parcelize
     data object UninstallGki : FlashIt()
+
+    /** The stock init_boot back while the GKI runs: the LKM is gone from the device. */
+    @Parcelize
+    data object RemoveGkiLkm : FlashIt()
 }
 
 fun flashModulesSequentially(
@@ -189,6 +194,7 @@ fun flashIt(
         is FlashIt.InstallGki -> installGki(flashIt.imageUrl, flashIt.imageSha256, flashIt.infoUrl, onStdout, onStderr)
         is FlashIt.PatchGki -> patchGki(flashIt.boot, flashIt.url, onStdout, onStderr)
         FlashIt.UninstallGki -> uninstallGki(onStdout, onStderr)
+        FlashIt.RemoveGkiLkm -> removeGkiLkm(onStdout, onStderr)
     }
 }
 

@@ -167,6 +167,96 @@ class GkiStatusTest {
         assertTrue(gki.opensOnGki())
     }
 
+    private fun withLkm(initBootLkm: String, stable: Boolean, status: String = gkiStatus()) =
+        status.trimEnd().removeSuffix("}") +
+            """, "boots": 2, "stable": $stable, "init_boot_lkm": $initBootLkm, "block_modules": "vr,mkp"}"""
+
+    @Test
+    fun lkmCanGoOnceTheGkiIsStable() {
+        val c = gkiChoices(parseGkiStatus(withLkm("true", stable = true)), null)
+        assertTrue(c.canRemoveLkm)
+        assertFalse(c.lkmRemoved)
+        assertEquals("vr,mkp", c.blockModules)
+        assertFalse(gkiChoices(parseGkiStatus(withLkm("true", stable = false)), null).canRemoveLkm)
+        // the LKM itself runs, or another kernel waits for its first boot
+        assertFalse(gkiChoices(parseGkiStatus(withLkm("true", stable = true, status = lkmStatus)), null).canRemoveLkm)
+        val pending = gkiStatus(pending = """{"target": "y700g5-088"}""")
+        assertFalse(gkiChoices(parseGkiStatus(withLkm("true", stable = true, status = pending)), null).canRemoveLkm)
+    }
+
+    @Test
+    fun removedLkmIsKnownFromInitBoot() {
+        val c = gkiChoices(parseGkiStatus(withLkm("false", stable = true)), null)
+        assertFalse(c.canRemoveLkm)
+        assertTrue(c.lkmRemoved)
+        assertTrue(c.canUninstall)
+        // unreadable, or a camd that does not say: claim nothing
+        for (s in listOf(withLkm("null", stable = true), gkiStatus())) {
+            val unknown = gkiChoices(parseGkiStatus(s), null)
+            assertFalse(unknown.canRemoveLkm || unknown.lkmRemoved)
+        }
+    }
+
+    private fun status(
+        lkm: Boolean,
+        initBootLkm: Boolean? = true,
+        lkmVersion: Long? = 33400,
+        bootIsStock: Boolean? = lkm,
+        installed: Long? = if (lkm) null else 33400,
+        pending: Boolean = false,
+        checkOk: Boolean? = null,
+    ) = GkiStatus(
+        lkm, 33400, "r", "_b", true, "bbbb", installed?.let { GkiInstalled("y700g5-088", it, "bbbb") }, pending,
+        checkOk?.let { GkiCheck("y700g5-088", it, emptyList()) },
+        initBootLkm = initBootLkm, initBootLkmVersion = lkmVersion, bootIsStock = bootIsStock,
+    )
+
+    @Test
+    fun rootTypesSayWhatIsInstalled() {
+        val no = RootInstall(false)
+        fun check(s: GkiStatus, lkm: RootInstall?, gki: RootInstall) {
+            val c = gkiChoices(s, null)
+            assertEquals(lkm, c.lkmInstall)
+            assertEquals(gki, c.gkiInstall)
+        }
+        check(status(lkm = true), RootInstall(true, 33400), no)
+        check(status(lkm = false), RootInstall(true, 33400, RootNote.Standby), RootInstall(true, 33400))
+        // an LKM from before its version was written
+        check(status(lkm = false, lkmVersion = null), RootInstall(true, null, RootNote.Standby), RootInstall(true, 33400))
+        check(status(lkm = false, initBootLkm = false, lkmVersion = null), no, RootInstall(true, 33400))
+        check(status(lkm = false, initBootLkm = null), null, RootInstall(true, 33400))
+    }
+
+    @Test
+    fun rootTypesSayWhatWaitsForAReboot() {
+        val next = RootInstall(true, 33406, RootNote.RebootPending)
+        val fromLkm = status(lkm = true, bootIsStock = false, installed = 33406, pending = true)
+        assertEquals(next, fromLkm.gkiInstall())
+        assertEquals(RootInstall(true, 33400), fromLkm.lkmInstall())
+        assertEquals(next, status(lkm = false, installed = 33406, pending = true).gkiInstall())
+        // uninstalled, still running
+        val removed = status(lkm = false, bootIsStock = true, installed = null)
+        assertEquals(RootInstall(true, 33400, RootNote.Removed), removed.gkiInstall())
+        assertEquals(RootInstall(true, 33400, RootNote.RebootPending), removed.lkmInstall())
+        // written, but the LKM came up; then the stock boot was flashed from a PC
+        val failed = status(lkm = true, bootIsStock = false, installed = 33406, checkOk = false)
+        assertEquals(RootInstall(true, 33406, RootNote.DidNotBoot), failed.gkiInstall())
+        assertEquals(RootInstall(false), failed.copy(bootIsStock = true).gkiInstall())
+    }
+
+    @Test
+    fun parsesWhatIsInInitBootAndBoot() {
+        val s = parseGkiStatus(
+            gkiStatus().trimEnd().removeSuffix("}") +
+                """, "init_boot_lkm": true, "init_boot_lkm_version": 33406, "boot_is_stock": false}""",
+        )!!
+        assertEquals(33406L, s.initBootLkmVersion)
+        assertEquals(false, s.bootIsStock)
+        val old = parseGkiStatus(gkiStatus())!!
+        assertNull(old.initBootLkmVersion)
+        assertNull(old.bootIsStock)
+    }
+
     @Test
     fun noStatusOffersNothing() {
         val c = gkiChoices(null, offer("bbbb"))

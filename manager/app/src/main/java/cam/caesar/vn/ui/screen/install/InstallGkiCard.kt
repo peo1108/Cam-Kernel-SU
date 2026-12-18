@@ -1,15 +1,23 @@
 package cam.caesar.vn.ui.screen.install
 
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cam.caesar.vn.R
 import cam.caesar.vn.gki.GkiAction
 import cam.caesar.vn.gki.GkiChoices
+import cam.caesar.vn.gki.RootInstall
+import cam.caesar.vn.gki.RootNote
 import cam.caesar.vn.gki.messageRes
 import cam.caesar.vn.ui.component.dialog.rememberConfirmDialog
 import cam.caesar.vn.ui.component.glass.GlassCard
@@ -17,7 +25,9 @@ import cam.caesar.vn.ui.component.glass.GlassSegmentedControl
 import cam.caesar.vn.ui.component.miuix.WarningCard
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
  * Root type on the Y700 Gen5 and Y900: the LKM | GKI switch, and the GKI side of the Install page
@@ -40,14 +50,25 @@ internal fun RootTypeCard(gki: GkiChoices, gkiSide: Boolean, onSelectSide: (Bool
             .fillMaxWidth()
             .padding(bottom = 12.dp),
     ) {
-        BasicComponent(
-            title = stringResource(R.string.gki_root_type),
-            summary = when {
-                gki.rebootPending -> stringResource(R.string.gki_reboot_pending)
-                gki.runningGki -> stringResource(R.string.gki_running_gki, gki.runningVersion)
-                else -> stringResource(R.string.gki_running_lkm, gki.runningVersion)
-            },
-        )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.gki_root_type),
+                fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            RootInstallRow("LKM", gki.lkmInstall)
+            RootInstallRow("GKI", gki.gkiInstall)
+            RootRow(
+                label = stringResource(R.string.root_active),
+                value = "${if (gki.runningGki) "GKI" else "LKM"} ${gki.runningVersion}",
+                color = MiuixTheme.colorScheme.onSurface,
+                weight = FontWeight.Medium,
+            )
+        }
         GlassSegmentedControl(
             tabs = listOf("LKM", "GKI"),
             selectedIndex = if (gkiSide) 1 else 0,
@@ -57,14 +78,62 @@ internal fun RootTypeCard(gki: GkiChoices, gkiSide: Boolean, onSelectSide: (Bool
     }
 }
 
+/** "GKI   33400 · runs after a reboot", or that it is not installed. */
+@Composable
+private fun RootInstallRow(label: String, install: RootInstall?) {
+    val value = when {
+        install == null -> stringResource(R.string.root_unknown)
+        !install.installed -> stringResource(R.string.root_not_installed)
+        else -> listOfNotNull(
+            install.version?.toString() ?: stringResource(R.string.root_installed),
+            install.note?.let { stringResource(it.textRes()) },
+        ).joinToString(" · ")
+    }
+    val summary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    RootRow(label, value, if (install?.installed == true) summary else summary.copy(alpha = summary.alpha * 0.8f))
+}
+
+@StringRes
+private fun RootNote.textRes(): Int = when (this) {
+    RootNote.Standby -> R.string.root_note_standby
+    RootNote.RebootPending -> R.string.root_note_reboot
+    RootNote.DidNotBoot -> R.string.root_note_did_not_boot
+    RootNote.Removed -> R.string.root_note_removed
+}
+
+@Composable
+private fun RootRow(label: String, value: String, color: Color, weight: FontWeight = FontWeight.Normal) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(text = label, fontSize = MiuixTheme.textStyles.body2.fontSize, fontWeight = weight, color = color)
+        Text(
+            modifier = Modifier.weight(1f),
+            text = value,
+            fontSize = MiuixTheme.textStyles.body2.fontSize,
+            fontWeight = weight,
+            textAlign = TextAlign.End,
+            color = color,
+        )
+    }
+}
+
 @Composable
 internal fun GkiOptions(gki: GkiChoices, method: GkiMethod?, actions: InstallScreenActions) {
     val installDialog = rememberConfirmDialog(onConfirm = actions.onInstallGki)
     val uninstallDialog = rememberConfirmDialog(onConfirm = actions.onUninstallGki)
     val installTitle = stringResource(R.string.gki_install_confirm)
-    val installMessage = stringResource(R.string.gki_install_confirm_message)
+    val installMessage = stringResource(
+        if (gki.lkmRemoved) R.string.gki_install_confirm_message_no_lkm else R.string.gki_install_confirm_message
+    )
     val uninstallTitle = stringResource(R.string.gki_uninstall_confirm)
-    val uninstallMessage = stringResource(R.string.gki_uninstall_summary)
+    val uninstallMessage = stringResource(
+        if (gki.lkmRemoved) R.string.gki_uninstall_summary_no_lkm else R.string.gki_uninstall_summary
+    )
+    val removeLkmDialog = rememberConfirmDialog(onConfirm = actions.onRemoveGkiLkm)
+    val removeLkmTitle = stringResource(R.string.gki_remove_lkm_confirm)
+    var removeLkmMessage = stringResource(R.string.gki_remove_lkm_confirm_message)
+    if (gki.blockModules.isNotEmpty()) {
+        removeLkmMessage += "\n\n" + stringResource(R.string.gki_remove_lkm_block_modules, gki.blockModules)
+    }
     val directSummary = directSummary(gki)
 
     Column {
@@ -91,17 +160,26 @@ internal fun GkiOptions(gki: GkiChoices, method: GkiMethod?, actions: InstallScr
                 onClick = { if (gki.directAction != null) actions.onSelectGkiDirect() else actions.onMessage(directSummary) },
             )
         }
-        if (gki.canUninstall) {
+        if (gki.canUninstall || gki.canRemoveLkm) {
             GlassCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
             ) {
-                BasicComponent(
-                    title = stringResource(R.string.gki_uninstall),
-                    summary = uninstallMessage,
-                    onClick = { uninstallDialog.showConfirm(uninstallTitle, uninstallMessage) },
-                )
+                if (gki.canRemoveLkm) {
+                    BasicComponent(
+                        title = stringResource(R.string.gki_remove_lkm),
+                        summary = stringResource(R.string.gki_remove_lkm_summary),
+                        onClick = { removeLkmDialog.showConfirm(removeLkmTitle, removeLkmMessage) },
+                    )
+                }
+                if (gki.canUninstall) {
+                    BasicComponent(
+                        title = stringResource(R.string.gki_uninstall),
+                        summary = uninstallMessage,
+                        onClick = { uninstallDialog.showConfirm(uninstallTitle, uninstallMessage) },
+                    )
+                }
             }
         }
         TextButton(

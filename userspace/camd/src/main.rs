@@ -69,6 +69,7 @@ mod seed;
 mod sepolicy;
 #[cfg(target_os = "android")]
 mod soft_reboot;
+mod stock_init_boot;
 #[cfg(target_os = "android")]
 mod su;
 #[cfg(target_os = "android")]

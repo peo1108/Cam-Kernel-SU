@@ -411,8 +411,12 @@ enum Gki {
         out: PathBuf,
     },
 
-    /// Write the stock boot partition kept by the first flash back (Cam loads as an LKM again)
+    /// Write the stock boot partition kept by the first flash back (Cam loads as an LKM again);
+    /// puts the LKM back into init_boot first when it was removed
     Restore,
+
+    /// Write the stock init_boot back, once the GKI kernel has proved to boot
+    RemoveLkm,
 
     /// Print the kernel mode, the stock copy and the last boot check as JSON
     Status,
@@ -777,6 +781,7 @@ pub fn run() -> Result<()> {
                 out,
             } => crate::gki::patch(&boot, &kernel, &info, &out),
             Gki::Restore => crate::gki::restore(),
+            Gki::RemoveLkm => crate::gki::remove_lkm(),
             Gki::Status => crate::gki::status(),
         },
 

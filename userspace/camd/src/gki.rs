@@ -10,6 +10,10 @@
 //! (`gki-<target>-<version>.*`, built by CI) puts the kernel into the stock boot copy, never into
 //! the running boot partition, so updating one GKI over another starts from the stock image.
 //! `camd gki patch` does the same to a stock boot image file and writes no partition.
+//!
+//! The LKM in init_boot stays as the way back, until `camd gki remove-lkm` writes the stock
+//! init_boot (`stock_init_boot.rs`); only for a GKI that reached boot-completed `STABLE_BOOTS`
+//! times. `camd gki restore` then puts the LKM back before it touches boot.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::fs;
@@ -335,13 +339,102 @@ pub fn evaluate_boot(pending: &Pending, running: &RunningKernel) -> CheckOutcome
     }
 }
 
+/// Boots that reached boot-completed before the LKM may leave init_boot.
+pub const STABLE_BOOTS: u32 = 2;
+
+/// `gki_boots.json`: how often this GKI reached boot-completed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Boots {
+    pub cam_version: u32,
+    pub count: u32,
+    /// the last boot counted: boot-completed runs again after a soft reboot
+    pub boot_id: String,
+}
+
+impl Boots {
+    pub fn from_json(v: &Value) -> Result<Self> {
+        Ok(Self {
+            cam_version: u32_field(v, "cam_version")?,
+            count: u32_field(v, "boots")?,
+            boot_id: str_field(v, "boot_id")?,
+        })
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "cam_version": self.cam_version,
+            "boots": self.count,
+            "boot_id": self.boot_id,
+        })
+    }
+}
+
+/// The count after this boot. `first` is the boot that checked the flash. Without a count a later
+/// boot is the second one at least: the GKI was installed by a camd that did not count.
+pub fn count_boot(prev: Option<&Boots>, cam_version: u32, boot_id: &str, first: bool) -> Boots {
+    let count = match prev.filter(|p| p.cam_version == cam_version && !first) {
+        Some(p) if p.boot_id == boot_id => p.count,
+        Some(p) => p.count.saturating_add(1),
+        None if first => 1,
+        None => 2,
+    };
+    Boots {
+        cam_version,
+        count,
+        boot_id: boot_id.to_string(),
+    }
+}
+
+/// What decides whether the running GKI has proved itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GkiHealth {
+    pub is_lkm: bool,
+    pub cam_version: u32,
+    /// a kernel was written and not booted yet
+    pub pending: bool,
+    /// `gki_installed.json`'s version
+    pub installed: Option<u32>,
+    /// how the first boot after the flash went
+    pub check_ok: Option<bool>,
+    pub boots: u32,
+}
+
+/// Why the running GKI does not count as stable yet.
+pub fn check_stable(h: &GkiHealth) -> Result<()> {
+    if h.is_lkm {
+        bail!("Cam runs as an LKM, not from the GKI kernel");
+    }
+    if h.pending {
+        bail!("a GKI kernel was written and has not booted yet: reboot first");
+    }
+    if h.installed != Some(h.cam_version) {
+        bail!("the running kernel is not the GKI Cam installed");
+    }
+    if h.check_ok != Some(true) {
+        bail!("the first boot of this GKI was not checked as good");
+    }
+    if h.boots < STABLE_BOOTS {
+        bail!(
+            "this GKI booted {} time(s), {STABLE_BOOTS} are needed: reboot and try again",
+            h.boots
+        );
+    }
+    Ok(())
+}
+
+pub fn kept_lkm_file_name(slot: &str) -> String {
+    format!("init_boot{slot}-lkm.img")
+}
+
 #[cfg(target_os = "android")]
-pub use device::{check_after_boot, flash, install_kernel, restore, status};
+pub use device::{
+    check_after_boot, flash, install_kernel, remove_lkm, restore, restore_for_uninstall, status,
+};
 
 #[cfg(target_os = "android")]
 mod device {
     use std::fs::{self, OpenOptions};
-    use std::io::Write;
+    use std::io::{Read, Write};
     use std::path::{Path, PathBuf};
 
     use anyhow::{Context, Result, bail};
@@ -349,11 +442,12 @@ mod device {
     use serde_json::{Value, json};
 
     use super::{
-        BackupAction, DeviceFacts, GkiImageInfo, GkiKernelInfo, Pending, RunningKernel,
-        backup_file_name, check_device, check_image, check_kernel, evaluate_boot, installed_json,
-        plan_backup, read_json, unpack_xz,
+        BackupAction, Boots, DeviceFacts, GkiHealth, GkiImageInfo, GkiKernelInfo, Pending,
+        RunningKernel, backup_file_name, check_device, check_image, check_kernel, check_stable,
+        count_boot, evaluate_boot, installed_json, kept_lkm_file_name, plan_backup, read_json,
+        unpack_xz,
     };
-    use crate::{defs, supercalls, utils};
+    use crate::{assets, boot_patch, defs, stock_init_boot, supercalls, utils};
 
     fn slot() -> String {
         utils::getprop("ro.boot.slot_suffix").unwrap_or_default()
@@ -438,6 +532,7 @@ mod device {
         write_json(defs::GKI_PENDING_PATH, &pending.to_json())?;
         write_json(defs::GKI_INSTALLED_PATH, installed)?;
         let _ = fs::remove_file(defs::GKI_CHECK_PATH);
+        let _ = fs::remove_file(defs::GKI_BOOTS_PATH);
         println!(
             "- {} (Cam {}) written to boot{slot}; reboot to run it",
             pending.target, pending.cam_version
@@ -510,6 +605,146 @@ mod device {
         )
     }
 
+    fn init_boot_partition(slot: &str) -> PathBuf {
+        PathBuf::from(format!("/dev/block/by-name/init_boot{slot}"))
+    }
+
+    fn kept_lkm_path(slot: &str) -> PathBuf {
+        Path::new(defs::GKI_DIR).join(kept_lkm_file_name(slot))
+    }
+
+    /// Writes init_boot and reads it back; puts `before` back when that fails.
+    fn write_init_boot(slot: &str, image: &[u8], before: &[u8]) -> Result<()> {
+        let dev = init_boot_partition(slot);
+        if image.len() != before.len() {
+            bail!(
+                "init_boot{slot} is {} bytes, the image {} bytes",
+                before.len(),
+                image.len()
+            );
+        }
+        let path = dev.display().to_string();
+        println!("- writing init_boot{slot}");
+        let written = boot_patch::flash_partition(&path, image).and_then(|()| {
+            if fs::read(&dev)? == image {
+                Ok(())
+            } else {
+                bail!("{path} does not read back what was written")
+            }
+        });
+        if let Err(e) = written {
+            println!("- {e:#}; putting the old init_boot back");
+            write_partition(&dev, before).context("the old init_boot could not be put back")?;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Whether boot holds the stock image again, from the header and the first MB of the kernel
+    /// (Cam's kernel differs in both). None without a stock copy to compare with.
+    fn boot_is_stock(slot: &str) -> Option<bool> {
+        let head = |path: &Path| -> Option<Vec<u8>> {
+            let mut buf = vec![0u8; 4096 + (1 << 20)];
+            fs::File::open(path).ok()?.read_exact(&mut buf).ok()?;
+            Some(buf)
+        };
+        Some(head(&backup_path(slot))? == head(&boot_partition(slot))?)
+    }
+
+    fn health() -> GkiHealth {
+        let read = |p: &str| read_json(Path::new(p)).ok();
+        let cam_version = supercalls::get_info().version;
+        GkiHealth {
+            is_lkm: supercalls::is_lkm(),
+            cam_version,
+            pending: Path::new(defs::GKI_PENDING_PATH).exists(),
+            installed: read(defs::GKI_INSTALLED_PATH)
+                .and_then(|v| super::u32_field(&v, "cam_version").ok()),
+            check_ok: read(defs::GKI_CHECK_PATH).and_then(|v| v["ok"].as_bool()),
+            boots: read(defs::GKI_BOOTS_PATH)
+                .and_then(|v| Boots::from_json(&v).ok())
+                .filter(|b| b.cam_version == cam_version)
+                .map_or(0, |b| b.count),
+        }
+    }
+
+    /// Writes the stock init_boot back: only boot still differs from the ROM.
+    pub fn remove_lkm() -> Result<()> {
+        check_stable(&health())?;
+        let slot = slot();
+        let patched = fs::read(init_boot_partition(&slot))?;
+        if !stock_init_boot::contents(&patched)?.lkm {
+            bail!("init_boot{slot} has no Cam LKM");
+        }
+        let dev = device_facts()?;
+        let recipe = stock_init_boot::recipe_for(|model, rom| {
+            check_device(model, rom, &dev.release, &dev).is_ok()
+        })
+        .with_context(|| format!("the stock init_boot of {} is not known", dev.display_id))?;
+        println!("- rebuilding the stock init_boot of ROM {}", recipe.rom);
+        let stock = stock_init_boot::rebuild(&recipe, &patched)?.with_context(|| {
+            format!(
+                "init_boot{slot} does not come from the stock image of ROM {}; nothing written",
+                recipe.rom
+            )
+        })?;
+        println!("- sha256 matches the ROM: {}", recipe.sha256);
+
+        // its options come along when `restore` puts the LKM back
+        let kept = kept_lkm_path(&slot);
+        fs::create_dir_all(defs::GKI_DIR)?;
+        let tmp = kept.with_extension("tmp");
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(&patched)?;
+        file.sync_all()?;
+        fs::rename(&tmp, &kept)?;
+        println!("- patched init_boot{slot} kept at {}", kept.display());
+
+        write_init_boot(&slot, &stock, &patched)?;
+        println!("- stock init_boot{slot} written; reboot to run without the LKM's init");
+        Ok(())
+    }
+
+    /// Puts the LKM back when init_boot has none, so that a stock boot still has root.
+    fn ensure_lkm(slot: &str) -> Result<()> {
+        let current = fs::read(init_boot_partition(slot))?;
+        if stock_init_boot::contents(&current)?.lkm {
+            return Ok(());
+        }
+        println!("- init_boot{slot} has no LKM: installing it first");
+        let kmi = boot_patch::get_current_kmi()?;
+        let name = format!("{kmi}_camsu.ko");
+        let asset = |name: &str| -> Result<Vec<u8>> {
+            let data = assets::get_asset(name).with_context(|| format!("no {name} in camd"))?;
+            Ok((*data).as_ref().to_vec())
+        };
+        let kept_path = kept_lkm_path(slot);
+        let kept = fs::read(&kept_path).ok();
+        if kept.is_some() {
+            println!("- with the options it had before");
+        }
+        let image =
+            stock_init_boot::add_lkm(&current, kept.as_deref(), asset("caminit")?, asset(&name)?)?;
+        write_init_boot(slot, &image, &current)?;
+        let _ = fs::remove_file(&kept_path);
+        println!("- LKM for {kmi} (Cam {}) installed", defs::VERSION_CODE);
+        Ok(())
+    }
+
+    fn write_stock_boot(slot: &str, stock: &[u8]) -> Result<()> {
+        println!("- writing the stock boot{slot}");
+        write_partition(&boot_partition(slot), stock)?;
+        for state in [
+            defs::GKI_PENDING_PATH,
+            defs::GKI_CHECK_PATH,
+            defs::GKI_INSTALLED_PATH,
+            defs::GKI_BOOTS_PATH,
+        ] {
+            let _ = fs::remove_file(state);
+        }
+        Ok(())
+    }
+
     pub fn restore() -> Result<()> {
         let slot = slot();
         let backup = backup_path(&slot);
@@ -517,21 +752,50 @@ mod device {
             bail!("no stock boot copy at {}", backup.display());
         }
         let data = fs::read(&backup)?;
-        println!("- writing the stock boot{slot}");
-        write_partition(&boot_partition(&slot), &data)?;
-        let _ = fs::remove_file(defs::GKI_PENDING_PATH);
-        let _ = fs::remove_file(defs::GKI_CHECK_PATH);
-        let _ = fs::remove_file(defs::GKI_INSTALLED_PATH);
+        // a failure here leaves boot alone: the GKI still runs
+        ensure_lkm(&slot).context("the LKM could not be put back, boot was not changed")?;
+        write_stock_boot(&slot, &data)?;
         println!("- stock boot{slot} written back; reboot to load Cam as an LKM");
         Ok(())
+    }
+
+    /// Permanent uninstall: the stock boot back when Cam's GKI is in it. True when init_boot
+    /// still has the LKM to remove.
+    pub fn restore_for_uninstall() -> Result<bool> {
+        let built_in = !supercalls::is_lkm() && supercalls::get_info().version != 0;
+        let written = Path::new(defs::GKI_INSTALLED_PATH).exists()
+            || Path::new(defs::GKI_PENDING_PATH).exists();
+        if !built_in && !written {
+            return Ok(true);
+        }
+        let slot = slot();
+        let backup = backup_path(&slot);
+        if backup.exists() {
+            write_stock_boot(&slot, &fs::read(&backup)?)?;
+        } else if built_in {
+            bail!(
+                "Cam is built into the running kernel and there is no stock boot copy at {}: \
+                 flash the stock boot first. Nothing was removed",
+                backup.display()
+            );
+        }
+        if !built_in {
+            return Ok(true);
+        }
+        let init_boot = fs::read(init_boot_partition(&slot))?;
+        Ok(stock_init_boot::contents(&init_boot)?.lkm)
     }
 
     pub fn status() -> Result<()> {
         let slot = slot();
         let read = |p: &str| read_json(Path::new(p)).ok();
+        let health = health();
+        let init_boot = fs::read(init_boot_partition(&slot))
+            .ok()
+            .and_then(|image| stock_init_boot::contents(&image).ok());
         let out = json!({
-            "lkm": supercalls::is_lkm(),
-            "version": supercalls::get_info().version,
+            "lkm": health.is_lkm,
+            "version": health.cam_version,
             "release": kernel_release().unwrap_or_default(),
             "slot": slot,
             "stock_backup": backup_path(&slot).exists(),
@@ -539,14 +803,41 @@ mod device {
             "installed": read(defs::GKI_INSTALLED_PATH),
             "pending": read(defs::GKI_PENDING_PATH),
             "check": read(defs::GKI_CHECK_PATH),
+            "boots": health.boots,
+            "stable": check_stable(&health).is_ok(),
+            // null: no init_boot, or it could not be read
+            "init_boot_lkm": init_boot.as_ref().map(|c| c.lkm),
+            "init_boot_lkm_version": init_boot.as_ref().and_then(|c| c.lkm_version),
+            "boot_is_stock": boot_is_stock(&slot),
+            "block_modules": init_boot.map(|c| c.block_modules).unwrap_or_default(),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         Ok(())
     }
 
-    /// At boot-completed: compares the running kernel with the last flash, once.
+    /// One more boot of the installed GKI that got this far.
+    fn count_this_boot(first: bool) {
+        let h = health();
+        if h.is_lkm || h.installed != Some(h.cam_version) || h.check_ok != Some(true) {
+            return;
+        }
+        let Ok(boot_id) = fs::read_to_string("/proc/sys/kernel/random/boot_id") else {
+            return;
+        };
+        let prev = read_json(Path::new(defs::GKI_BOOTS_PATH))
+            .and_then(|v| Boots::from_json(&v))
+            .ok();
+        let boots = count_boot(prev.as_ref(), h.cam_version, boot_id.trim(), first);
+        if let Err(e) = write_json(defs::GKI_BOOTS_PATH, &boots.to_json()) {
+            warn!("gki: save boot count failed: {e:#}");
+        }
+    }
+
+    /// At boot-completed: compares the running kernel with the last flash, once, and counts the
+    /// boots of a good one.
     pub fn check_after_boot() {
         let Ok(value) = read_json(Path::new(defs::GKI_PENDING_PATH)) else {
+            count_this_boot(false);
             return;
         };
         let pending = match Pending::from_json(&value) {
@@ -576,6 +867,7 @@ mod device {
             warn!("gki: save check failed: {e:#}");
         }
         let _ = fs::remove_file(defs::GKI_PENDING_PATH);
+        count_this_boot(true);
     }
 }
 
@@ -819,7 +1111,68 @@ mod tests {
     }
 
     #[test]
+    fn boots_are_counted_once_each() {
+        let one = count_boot(None, 33400, "a", true);
+        assert_eq!(one.count, 1);
+        // boot-completed again after a soft reboot
+        assert_eq!(count_boot(Some(&one), 33400, "a", false).count, 1);
+        let two = count_boot(Some(&one), 33400, "b", false);
+        assert_eq!(two.count, 2);
+        assert_eq!(Boots::from_json(&two.to_json()).unwrap(), two);
+        // another GKI starts over
+        assert_eq!(count_boot(Some(&two), 33403, "c", true).count, 1);
+        // the same version written again
+        assert_eq!(count_boot(Some(&two), 33400, "c", true).count, 1);
+        // installed and checked by a camd that did not count: this is a later boot
+        assert_eq!(count_boot(None, 33400, "c", false).count, 2);
+    }
+
+    #[test]
+    fn lkm_leaves_only_a_stable_gki() {
+        let good = GkiHealth {
+            is_lkm: false,
+            cam_version: 33400,
+            pending: false,
+            installed: Some(33400),
+            check_ok: Some(true),
+            boots: 2,
+        };
+        check_stable(&good).unwrap();
+        let bad = [
+            GkiHealth {
+                is_lkm: true,
+                ..good.clone()
+            },
+            GkiHealth {
+                pending: true,
+                ..good.clone()
+            },
+            GkiHealth {
+                installed: None,
+                ..good.clone()
+            },
+            GkiHealth {
+                installed: Some(33397),
+                ..good.clone()
+            },
+            GkiHealth {
+                check_ok: None,
+                ..good.clone()
+            },
+            GkiHealth {
+                check_ok: Some(false),
+                ..good.clone()
+            },
+            GkiHealth { boots: 1, ..good },
+        ];
+        for h in bad {
+            assert!(check_stable(&h).is_err(), "{h:?}");
+        }
+    }
+
+    #[test]
     fn backup_name_has_slot() {
+        assert_eq!(kept_lkm_file_name("_b"), "init_boot_b-lkm.img");
         assert_eq!(backup_file_name("_b"), "boot_b-stock.img");
     }
 

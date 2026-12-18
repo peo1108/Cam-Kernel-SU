@@ -22,6 +22,8 @@ mod android {
     pub const GKI_PENDING_PATH: &str = concatcp!(GKI_DIR, "gki_pending.json");
     pub const GKI_CHECK_PATH: &str = concatcp!(GKI_DIR, "gki_check.json");
     pub const GKI_INSTALLED_PATH: &str = concatcp!(GKI_DIR, "gki_installed.json");
+    /// how often the installed GKI reached boot-completed
+    pub const GKI_BOOTS_PATH: &str = concatcp!(GKI_DIR, "gki_boots.json");
     /// boot_id of the boot that last ran the service stage
     pub const SERVICES_STARTED_PATH: &str = concatcp!(WORKING_DIR, ".services_started");
     pub const HIDE_BOOTLOADER_FLAG: &str = concatcp!(WORKING_DIR, ".hide_bootloader");

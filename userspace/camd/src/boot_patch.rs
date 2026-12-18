@@ -21,14 +21,20 @@ use crate::feature_id::{FeatureId, parse_feature_id};
 use crate::seed::{SeedEntry, build_seed_param, random_nonce};
 
 /// The LKM inside a patched ramdisk; images patched before the Cam rename carry the old name.
-const LKM_NAME: &str = "camsu.ko";
+pub const LKM_NAME: &str = "camsu.ko";
+/// The version of the LKM beside it, for `camd gki status`: the .ko does not say. Only written for
+/// the LKM that comes with camd.
+pub const LKM_VERSION_NAME: &str = "camsu.version";
+/// What the adb option leaves in the ramdisk for first stage init.
+pub const FORCE_DEBUGGABLE: &str = "force_debuggable";
+pub const ADB_DEBUG_PROP: &str = "adb_debug.prop";
 
-fn legacy_lkm_name() -> String {
+pub fn legacy_lkm_name() -> String {
     hidden!("kernelsu.ko")
 }
 
 /// The module params file in the ramdisk, read by caminit (keeps the upstream name).
-fn boot_config_name() -> String {
+pub fn boot_config_name() -> String {
     hidden!("ksu_config")
 }
 
@@ -237,7 +243,7 @@ mod android {
         Ok(target)
     }
 
-    pub(super) fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
+    pub fn flash_partition(partition: &str, data: &[u8]) -> Result<()> {
         match save_previous_image(partition) {
             Ok(path) => {
                 println!("- Previous image saved to");
@@ -455,7 +461,7 @@ fn parse_kmi_from_boot(image: &Path) -> Result<String> {
 
 /// For vendor boot, prefer the `init_boot` ramdisk entry over the one with empty name,
 /// matching the original magiskboot lookup order (init_boot.cpio before ramdisk.cpio).
-fn extract_ramdisk(ramdisk_image: &RamdiskImage) -> Result<(Cpio, Option<usize>)> {
+pub fn extract_ramdisk(ramdisk_image: &RamdiskImage) -> Result<(Cpio, Option<usize>)> {
     if ramdisk_image.is_vendor_ramdisk() {
         let (pos, target) = ramdisk_image
             .iter_vendor_ramdisk()
@@ -907,6 +913,13 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
             // an image patched before the rename still carries the old name
             cpio.rm(&legacy_lkm_name(), false);
             cpio.add(LKM_NAME, CpioEntry::regular(0o755, kernelsu_ko))?;
+            if bundled_lkm == Some(true) {
+                let version = crate::defs::VERSION_CODE.as_bytes().to_vec();
+                let entry = CpioEntry::regular(0o644, Box::new(version));
+                cpio.add(LKM_VERSION_NAME, entry)?;
+            } else {
+                cpio.rm(LKM_VERSION_NAME, false);
+            }
 
             #[cfg(target_os = "android")]
             if (backup || (!is_kernelsu_patched && flash))
@@ -950,7 +963,7 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
         if enable_adbd || adb_debug_prop.is_some() {
             println!("- Adding adb_debug props");
             cpio.add(
-                "force_debuggable",
+                FORCE_DEBUGGABLE,
                 CpioEntry::regular(0o644, Box::new(Vec::<u8>::new())),
             )?;
 
@@ -965,15 +978,15 @@ pub fn patch(args: BootPatchArgs) -> Result<()> {
                 println!("- Adding custom props");
                 prop.extend_from_slice(extra.as_bytes());
             }
-            cpio.add("adb_debug.prop", CpioEntry::regular(0o644, Box::new(prop)))?;
+            cpio.add(ADB_DEBUG_PROP, CpioEntry::regular(0o644, Box::new(prop)))?;
         } else {
-            if cpio.exists("force_debuggable") {
+            if cpio.exists(FORCE_DEBUGGABLE) {
                 println!("- Removing /force_debuggable");
-                cpio.rm("force_debuggable", false);
+                cpio.rm(FORCE_DEBUGGABLE, false);
             }
-            if cpio.exists("adb_debug.prop") {
+            if cpio.exists(ADB_DEBUG_PROP) {
                 println!("- Removing /adb_debug.prop");
-                cpio.rm("adb_debug.prop", false);
+                cpio.rm(ADB_DEBUG_PROP, false);
             }
         }
 
@@ -1151,13 +1164,22 @@ pub fn restore(args: BootRestoreArgs) -> Result<()> {
                     .with_context(|| format!("read stock boot {}", stock_path.display()))?;
                 stock_source = Some(stock_path);
                 bytes
+            } else if let Some(bytes) = crate::stock_init_boot::rebuild_any(&bootimage_data) {
+                println!("- Rebuilt the stock image of the ROM");
+                bytes
             } else {
                 rebuild_without_ksu(&boot_image, &mut cpio, vendor_ramdisk_idx)?
             }
         }
         #[cfg(not(target_os = "android"))]
         {
-            rebuild_without_ksu(&boot_image, &mut cpio, vendor_ramdisk_idx)?
+            match crate::stock_init_boot::rebuild_any(&bootimage_data) {
+                Some(bytes) => {
+                    println!("- Rebuilt the stock image of the ROM");
+                    bytes
+                }
+                None => rebuild_without_ksu(&boot_image, &mut cpio, vendor_ramdisk_idx)?,
+            }
         }
     };
 
@@ -1203,6 +1225,7 @@ fn rebuild_without_ksu(
 ) -> Result<Vec<u8>> {
     println!("- Removing Cam from boot image");
     cpio.rm(LKM_NAME, false);
+    cpio.rm(LKM_VERSION_NAME, false);
     cpio.rm(&legacy_lkm_name(), false);
     if cpio.exists("init.real") {
         cpio.mv("init.real", "init")?;

@@ -7,3 +7,6 @@ manager/app/src/main/assets/hiding-rules.json -text
 manager/app/src/main/assets/hiding-rules.json.sig -text
 site/feed/hiding-rules.json -text
 site/feed/hiding-rules.json.sig -text
+
+# embedded into camd, the same bytes on every checkout
+userspace/camd/src/stock_init_boot/*.txt text eol=lf

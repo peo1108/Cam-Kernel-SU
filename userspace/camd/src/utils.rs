@@ -280,6 +280,16 @@ pub fn install(libadbroot: Option<PathBuf>, data_path: Option<PathBuf>) -> Resul
 }
 
 pub fn uninstall(package_name: &str) -> Result<()> {
+    // first, while the stock copies in WORKING_DIR exist: a failure here removes nothing
+    println!("- Restore boot image..");
+    if crate::gki::restore_for_uninstall()? {
+        boot_patch::restore(BootRestoreArgs {
+            boot: None,
+            flash: true,
+            out: None,
+            out_name: None,
+        })?;
+    }
     if Path::new(defs::MODULE_DIR).exists() {
         println!("- Uninstall modules..");
         module::uninstall_all_modules()?;
@@ -292,13 +302,6 @@ pub fn uninstall(package_name: &str) -> Result<()> {
     std::fs::remove_dir_all(defs::PREINIT_DIR_VOLD).ok();
     std::fs::remove_dir_all(defs::PREINIT_DIR_WATCHDOG).ok();
     std::fs::remove_dir_all(defs::PREINIT_DIR_DEFAULT).ok();
-    println!("- Restore boot image..");
-    boot_patch::restore(BootRestoreArgs {
-        boot: None,
-        flash: true,
-        out: None,
-        out_name: None,
-    })?;
     println!("- Uninstall the Manager..");
     Command::new("pm")
         .args(["uninstall", package_name])

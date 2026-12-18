@@ -46,6 +46,16 @@ class TargetsTest(unittest.TestCase):
             self.assertNotEqual(t["rom"], base["rom"])
             self.assertNotEqual(t["stock_boot_sha256"], base["stock_boot_sha256"])
 
+    def test_every_target_has_its_init_boot_recipe(self):
+        # camd rebuilds the stock init_boot from it (gki/ramdisk_recipe.py)
+        folder = os.path.join(HERE, "..", "userspace", "camd", "src", "stock_init_boot")
+        self.assertEqual({f"{i}.txt" for i in BY_ID}, set(os.listdir(folder)))
+        for t in TARGETS:
+            with open(os.path.join(folder, f"{t['id']}.txt"), encoding="utf-8") as f:
+                head = f.read().split("\n")[:3]
+            self.assertEqual(head, [f"model {t['model']}", f"rom {t['rom']}",
+                                    f"sha256 {t['stock_init_boot_sha256']}"], t["id"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -2,13 +2,15 @@
 //!
 //! `camd gki flash <img>` writes a boot image made by `gki/build.sh` to the running slot's boot
 //! partition, after checking that it was built for this device, ROM and stock kernel, and keeps
-//! the stock boot partition the first time (`/data/adb/cam/gki/boot<slot>-stock.img`, never
-//! overwritten). `camd gki restore` writes that copy back: the LKM in init_boot loads again.
+//! the stock boot partition the first time (`/data/adb/cam/gki/boot<slot>-stock.img`, replaced
+//! only by the stock boot of a newer ROM). `camd gki restore` writes that copy back: the LKM in init_boot loads again.
 //! At boot-completed, `check_after_boot` compares the running kernel with what was flashed.
 //!
 //! The Manager installs from a release instead: `camd gki install-kernel <Image.xz> --info <json>`
 //! (`gki-<target>-<version>.*`, built by CI) puts the kernel into the stock boot copy, never into
 //! the running boot partition, so updating one GKI over another starts from the stock image.
+//! ROMs often share a kernel, so it also takes a ROM that is not in `targets.json` when the kernel
+//! in its stock boot is, byte for byte, the one the build started from (`stock_kernel_sha256`).
 //! `camd gki patch` does the same to a stock boot image file and writes no partition.
 //!
 //! The LKM in init_boot stays as the way back, until `camd gki remove-lkm` writes the stock
@@ -48,6 +50,8 @@ pub struct GkiKernelInfo {
     /// sha256 of the uncompressed Image
     pub kernel_sha256: String,
     pub stock_boot_sha256: String,
+    /// sha256 of the kernel in the stock boot; None: from a release that did not say
+    pub stock_kernel_sha256: Option<String>,
 }
 
 /// What the running device says about itself.
@@ -130,7 +134,50 @@ impl GkiKernelInfo {
             source_id: str_field(v, "source_id")?,
             kernel_sha256: str_field(v, "kernel_sha256")?,
             stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
+            stock_kernel_sha256: str_field(v, "stock_kernel_sha256").ok(),
         })
+    }
+
+    /// The stock boot this kernel goes into, on a device that runs `rom`'s ROM or another one.
+    pub fn stock_boot(&self, this_rom: bool) -> StockBoot<'_> {
+        StockBoot {
+            boot_sha256: this_rom.then_some(self.stock_boot_sha256.as_str()),
+            kernel_sha256: self.stock_kernel_sha256.as_deref(),
+        }
+    }
+}
+
+/// How a stock boot is recognized: the ROM's whole image, or only the kernel in it when the ROM
+/// is not one Cam has the image of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StockBoot<'a> {
+    pub boot_sha256: Option<&'a str>,
+    pub kernel_sha256: Option<&'a str>,
+}
+
+impl StockBoot<'_> {
+    fn is_image(&self, boot: &[u8]) -> bool {
+        self.boot_sha256
+            .is_some_and(|want| sha256::digest(boot).eq_ignore_ascii_case(want))
+    }
+
+    fn has_kernel(&self, boot: &[u8]) -> bool {
+        self.kernel_sha256.is_some_and(|want| {
+            crate::gki_pack::kernel(boot)
+                .is_ok_and(|kernel| sha256::digest(kernel).eq_ignore_ascii_case(want))
+        })
+    }
+
+    pub fn matches(&self, boot: &[u8]) -> bool {
+        self.is_image(boot) || self.has_kernel(boot)
+    }
+
+    /// Whether `copy` is the stock boot of what is in the partition now. Known by its kernel only,
+    /// it could be an older ROM's: then the vbmeta, which Cam's boot keeps, has to be the same.
+    fn matches_copy(&self, copy: &[u8], current: &[u8]) -> bool {
+        self.is_image(copy)
+            || (self.has_kernel(copy)
+                && crate::gki_pack::vbmeta(copy).ok() == crate::gki_pack::vbmeta(current).ok())
     }
 }
 
@@ -161,11 +208,11 @@ pub fn check_kernel(info: &GkiKernelInfo, kernel_sha256: &str) -> Result<()> {
 /// Puts the kernel into a stock boot image, after checking that both are the ones its `.json`
 /// describes.
 pub fn patch_boot(info: &GkiKernelInfo, stock: &[u8], kernel: &[u8]) -> Result<Vec<u8>> {
-    let stock_sha256 = sha256::digest(stock);
-    if !stock_sha256.eq_ignore_ascii_case(&info.stock_boot_sha256) {
+    if !info.stock_boot(true).matches(stock) {
         bail!(
-            "not the stock boot of ROM {} (sha256 {stock_sha256}, expected {})",
+            "not the stock boot of ROM {} (sha256 {}, expected {}), nor one with its kernel",
             info.rom,
+            sha256::digest(stock),
             info.stock_boot_sha256
         );
     }
@@ -195,7 +242,7 @@ fn read_json(path: &Path) -> Result<Value> {
 pub fn patch(boot: &Path, kernel_xz: &Path, info_path: &Path, out_dir: &Path) -> Result<()> {
     let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
     println!(
-        "- {} (ROM {}), Cam {}",
+        "- {} (stock kernel of ROM {}), Cam {}",
         info.target, info.rom, info.cam_version
     );
     let stock = fs::read(boot).with_context(|| format!("read {}", boot.display()))?;
@@ -257,16 +304,38 @@ pub fn flash_to_check(pending: Option<Value>, check: Option<&Value>) -> Option<V
     pending.or_else(|| check?.get("flashed").cloned())
 }
 
+fn runs_rom(rom: &str, dev: &DeviceFacts) -> bool {
+    dev.display_id.split('_').any(|part| part == rom)
+}
+
 /// Refuses a kernel built for another device, ROM or stock kernel.
 pub fn check_device(model: &str, rom: &str, release: &str, dev: &DeviceFacts) -> Result<()> {
-    if dev.model != model {
-        bail!("this kernel is for {model}, this device is {}", dev.model);
-    }
-    if !dev.display_id.split('_').any(|part| part == rom) {
+    check_model_and_release(model, release, dev)?;
+    if !runs_rom(rom, dev) {
         bail!(
             "this kernel is for ROM {rom}, this device runs {}",
             dev.display_id
         );
+    }
+    Ok(())
+}
+
+/// Like `check_device` for a release's kernel, which may go into another ROM with the same stock
+/// kernel: the `StockBoot` returned decides that from the boot partition itself.
+pub fn check_kernel_device<'a>(
+    info: &'a GkiKernelInfo,
+    dev: &DeviceFacts,
+) -> Result<StockBoot<'a>> {
+    if info.stock_kernel_sha256.is_none() {
+        check_device(&info.model, &info.rom, &info.release, dev)?;
+    }
+    check_model_and_release(&info.model, &info.release, dev)?;
+    Ok(info.stock_boot(runs_rom(&info.rom, dev)))
+}
+
+fn check_model_and_release(model: &str, release: &str, dev: &DeviceFacts) -> Result<()> {
+    if dev.model != model {
+        bail!("this kernel is for {model}, this device is {}", dev.model);
     }
     if dev.release != release {
         bail!(
@@ -290,28 +359,38 @@ pub fn check_image(info: &GkiImageInfo, image_sha256: &str) -> Result<()> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackupAction {
-    /// a copy of the stock boot partition exists: keep it as it is
+    /// the copy of the stock boot partition is the right one: keep it as it is
     Keep,
-    /// the partition is stock and no copy exists: copy it
+    /// the partition is stock and there is no copy of it, or only an older ROM's: copy it
     Create,
 }
 
-/// The stock boot partition is copied once, never overwritten, and only when it is stock.
+/// The copy is only ever taken from a stock boot partition, so `restore` can always write it.
 pub fn plan_backup(
-    backup_exists: bool,
-    current_boot_sha256: &str,
-    stock_boot_sha256: &str,
+    backup: Option<&[u8]>,
+    current: &[u8],
+    stock: &StockBoot<'_>,
 ) -> Result<BackupAction> {
-    if backup_exists {
-        return Ok(BackupAction::Keep);
+    if stock.matches(current) {
+        // a ROM update leaves the copy of the ROM before it
+        return Ok(if backup == Some(current) {
+            BackupAction::Keep
+        } else {
+            BackupAction::Create
+        });
     }
-    if current_boot_sha256.eq_ignore_ascii_case(stock_boot_sha256) {
-        return Ok(BackupAction::Create);
+    match backup {
+        Some(copy) if stock.matches_copy(copy, current) => Ok(BackupAction::Keep),
+        Some(_) => bail!(
+            "boot partition is not stock, and the copy kept is not the stock boot this kernel \
+             was built for: flash the stock boot first"
+        ),
+        None => bail!(
+            "boot partition is not stock (sha256 {}) and no stock copy exists: \
+             flash the stock boot first",
+            sha256::digest(current)
+        ),
     }
-    bail!(
-        "boot partition is not stock (sha256 {current_boot_sha256}) and no stock copy exists: \
-         flash the stock boot first"
-    )
 }
 
 pub fn backup_file_name(slot: &str) -> String {
@@ -454,9 +533,9 @@ mod device {
 
     use super::{
         BackupAction, Boots, DeviceFacts, GkiHealth, GkiImageInfo, GkiKernelInfo, Pending,
-        RunningKernel, backup_file_name, check_device, check_image, check_kernel, check_stable,
-        count_boot, evaluate_boot, flash_to_check, installed_json, kept_lkm_file_name, plan_backup,
-        read_json, unpack_xz,
+        RunningKernel, StockBoot, backup_file_name, check_device, check_image, check_kernel,
+        check_kernel_device, check_stable, count_boot, evaluate_boot, flash_to_check,
+        installed_json, kept_lkm_file_name, plan_backup, read_json, unpack_xz,
     };
     use crate::{assets, boot_patch, defs, stock_init_boot, supercalls, utils};
 
@@ -510,21 +589,19 @@ mod device {
         Ok(())
     }
 
-    /// The stock boot partition: the copy kept by the first flash, or the partition itself
-    /// when it is still stock (then copied, once).
-    fn stock_boot(slot: &str, current: &[u8], stock_sha256: &str) -> Result<Vec<u8>> {
+    /// The stock boot partition: the partition itself when it is stock (then copied), or the
+    /// copy kept by an earlier flash.
+    fn stock_boot(slot: &str, current: &[u8], stock: &StockBoot<'_>) -> Result<Vec<u8>> {
         let backup = backup_path(slot);
-        match plan_backup(backup.exists(), &sha256::digest(current), stock_sha256)? {
+        let kept = if backup.exists() {
+            Some(fs::read(&backup).with_context(|| format!("read {}", backup.display()))?)
+        } else {
+            None
+        };
+        match plan_backup(kept.as_deref(), current, stock)? {
             BackupAction::Keep => {
-                let data = fs::read(&backup)?;
-                if !sha256::digest(data.as_slice()).eq_ignore_ascii_case(stock_sha256) {
-                    bail!(
-                        "{} is not the stock boot this kernel was built for",
-                        backup.display()
-                    );
-                }
                 println!("- stock boot{slot}: kept copy {}", backup.display());
-                Ok(data)
+                kept.context("no stock copy")
             }
             BackupAction::Create => {
                 fs::create_dir_all(defs::GKI_DIR)?;
@@ -567,7 +644,11 @@ mod device {
                 data.len()
             );
         }
-        stock_boot(&slot, &current, &info.stock_boot_sha256)?;
+        let stock = StockBoot {
+            boot_sha256: Some(&info.stock_boot_sha256),
+            kernel_sha256: None,
+        };
+        stock_boot(&slot, &current, &stock)?;
         let pending = Pending {
             target: info.target.clone(),
             slot: slot.clone(),
@@ -589,7 +670,7 @@ mod device {
     pub fn install_kernel(image_xz: &Path, info_path: &Path) -> Result<()> {
         let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
         println!("- {} for Cam {}", info.target, info.cam_version);
-        check_device(&info.model, &info.rom, &info.release, &device_facts()?)?;
+        let wanted = check_kernel_device(&info, &device_facts()?)?;
         let file =
             fs::File::open(image_xz).with_context(|| format!("open {}", image_xz.display()))?;
         let kernel = unpack_xz(file).with_context(|| format!("unpack {}", image_xz.display()))?;
@@ -598,7 +679,8 @@ mod device {
 
         let slot = slot();
         let current = fs::read(boot_partition(&slot))?;
-        let stock = stock_boot(&slot, &current, &info.stock_boot_sha256)?;
+        let stock = stock_boot(&slot, &current, &wanted)?;
+        println!("- the stock kernel is the one this kernel was built from");
         let image = crate::gki_pack::pack(&stock, &kernel)?;
         let pending = Pending {
             target: info.target.clone(),
@@ -679,6 +761,13 @@ mod device {
         }
     }
 
+    /// How to rebuild this ROM's stock init_boot; None for a ROM that is not in targets.json.
+    fn recipe_of(dev: &DeviceFacts) -> Option<stock_init_boot::Recipe<'static>> {
+        stock_init_boot::recipe_for(|model, rom| {
+            check_device(model, rom, &dev.release, dev).is_ok()
+        })
+    }
+
     /// Writes the stock init_boot back: only boot still differs from the ROM.
     pub fn remove_lkm() -> Result<()> {
         check_stable(&health())?;
@@ -688,10 +777,8 @@ mod device {
             bail!("init_boot{slot} has no Cam LKM");
         }
         let dev = device_facts()?;
-        let recipe = stock_init_boot::recipe_for(|model, rom| {
-            check_device(model, rom, &dev.release, &dev).is_ok()
-        })
-        .with_context(|| format!("the stock init_boot of {} is not known", dev.display_id))?;
+        let recipe = recipe_of(&dev)
+            .with_context(|| format!("the stock init_boot of {} is not known", dev.display_id))?;
         println!("- rebuilding the stock init_boot of ROM {}", recipe.rom);
         let stock = stock_init_boot::rebuild(&recipe, &patched)?.with_context(|| {
             format!(
@@ -820,6 +907,8 @@ mod device {
             "init_boot_lkm": init_boot.as_ref().map(|c| c.lkm),
             "init_boot_lkm_version": init_boot.as_ref().and_then(|c| c.lkm_version),
             "boot_is_stock": boot_is_stock(&slot),
+            // false: `remove-lkm` cannot rebuild this ROM's init_boot
+            "init_boot_known": device_facts().is_ok_and(|dev| recipe_of(&dev).is_some()),
             "block_modules": init_boot.map_or_default(|c| c.block_modules),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
@@ -889,6 +978,10 @@ mod device {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gki_pack::{
+        pack,
+        tests::{boot, boot_of_other_rom},
+    };
 
     const RELEASE: &str = "6.12.30-android16-5-g1750f757fabe-ab13938768-4k";
     const VERSION: &str = "Linux version 6.12.30-android16-5-g1750f757fabe-ab13938768-4k (kleaf@build-host) #1 SMP PREEMPT Thu Aug 14 19:19:26 UTC 2025";
@@ -950,6 +1043,26 @@ mod tests {
             source_id: "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c".into(),
             kernel_sha256: "cd".repeat(32),
             stock_boot_sha256: STOCK.into(),
+            stock_kernel_sha256: None,
+        }
+    }
+
+    /// ZUXOS 2.0.12.043: not in targets.json, with the stock kernel of 088 (report RN7P6QU).
+    fn other_rom() -> DeviceFacts {
+        DeviceFacts {
+            display_id: "TB323FU_CN_OPEN_USER_Q00020.0_A16_ZUXOS_2.0.12.043_ST_260515".into(),
+            ..device()
+        }
+    }
+
+    const STOCK_KERNEL: &[u8] = b"stock kernel";
+
+    /// The kernel of a release built from `STOCK_KERNEL` for the ROM of `gki_pack::tests::boot`.
+    fn shared_info() -> GkiKernelInfo {
+        GkiKernelInfo {
+            stock_boot_sha256: sha256::digest(boot(STOCK_KERNEL)),
+            stock_kernel_sha256: Some(sha256::digest(STOCK_KERNEL)),
+            ..kernel_info()
         }
     }
 
@@ -966,6 +1079,36 @@ mod tests {
         .unwrap();
         assert_eq!(GkiKernelInfo::from_json(&v).unwrap(), kernel_info());
         assert!(GkiKernelInfo::from_json(&json!({"target": "y700g5-088"})).is_err());
+        let mut v = v;
+        v["stock_kernel_sha256"] = json!("ef");
+        let info = GkiKernelInfo::from_json(&v).unwrap();
+        assert_eq!(info.stock_kernel_sha256.as_deref(), Some("ef"));
+    }
+
+    #[test]
+    fn another_rom_needs_the_stock_kernel_sha() {
+        // releases up to 1.2.7 do not say which stock kernel theirs was built from
+        assert!(check_kernel_device(&kernel_info(), &other_rom()).is_err());
+        let info = shared_info();
+        let stock = check_kernel_device(&info, &other_rom()).unwrap();
+        // its boot image is another one, so only the kernel can tell
+        assert_eq!(stock.boot_sha256, None);
+        assert!(stock.matches(&boot_of_other_rom(STOCK_KERNEL)));
+        assert!(!stock.matches(&boot_of_other_rom(b"another kernel")));
+        assert!(!stock.matches(b"not a boot image"));
+
+        let listed = check_kernel_device(&info, &device()).unwrap();
+        assert_eq!(listed.boot_sha256, Some(info.stock_boot_sha256.as_str()));
+        let other_model = DeviceFacts {
+            model: "TB322FC".into(),
+            ..other_rom()
+        };
+        assert!(check_kernel_device(&info, &other_model).is_err());
+        let other_kernel = DeviceFacts {
+            release: "6.12.38-android16-5-gdeadbeef-ab14000000-4k".into(),
+            ..other_rom()
+        };
+        assert!(check_kernel_device(&info, &other_kernel).is_err());
     }
 
     #[test]
@@ -977,15 +1120,33 @@ mod tests {
     #[test]
     fn install_uses_stock_copy() {
         // an update over a GKI boot: the partition is not stock, the copy is used
-        assert_eq!(
-            plan_backup(true, &"ee".repeat(32), STOCK).unwrap(),
-            BackupAction::Keep
-        );
+        let info = shared_info();
+        for (stock, wanted) in [
+            (boot(STOCK_KERNEL), info.stock_boot(true)),
+            (boot_of_other_rom(STOCK_KERNEL), info.stock_boot(false)),
+        ] {
+            let gki = pack(&stock, b"cam kernel").unwrap();
+            assert_eq!(
+                plan_backup(Some(&stock), &gki, &wanted).unwrap(),
+                BackupAction::Keep
+            );
+            assert!(plan_backup(None, &gki, &wanted).is_err());
+            assert!(plan_backup(Some(&gki), &gki, &wanted).is_err());
+        }
     }
 
     #[test]
-    fn install_first_time_needs_stock_partition() {
-        assert!(plan_backup(false, &"ee".repeat(32), STOCK).is_err());
+    fn copy_of_an_older_rom_is_not_used() {
+        let info = shared_info();
+        let (old, new) = (boot(STOCK_KERNEL), boot_of_other_rom(STOCK_KERNEL));
+        // the partition is the new ROM's stock boot: copy that one
+        assert_eq!(
+            plan_backup(Some(&old), &new, &info.stock_boot(false)).unwrap(),
+            BackupAction::Create
+        );
+        // the new ROM's boot already holds a Cam kernel (fastboot): the old copy is no way back
+        let gki = pack(&new, b"cam kernel").unwrap();
+        assert!(plan_backup(Some(&old), &gki, &info.stock_boot(false)).is_err());
     }
 
     #[test]
@@ -1008,13 +1169,21 @@ mod tests {
     #[test]
     fn patch_boot_checks_stock_and_kernel() {
         let kernel = b"cam gki kernel".repeat(400);
-        let stock = crate::gki_pack::tests::boot(b"stock kernel");
+        let stock = boot(STOCK_KERNEL);
         let mut info = kernel_info();
         info.stock_boot_sha256 = sha256::digest(stock.as_slice());
         info.kernel_sha256 = sha256::digest(kernel.as_slice());
         assert_eq!(
             patch_boot(&info, &stock, &kernel).unwrap(),
-            crate::gki_pack::pack(&stock, &kernel).unwrap()
+            pack(&stock, &kernel).unwrap()
+        );
+        // a ROM without its own target, around the same stock kernel
+        let other = boot_of_other_rom(STOCK_KERNEL);
+        assert!(patch_boot(&info, &other, &kernel).is_err());
+        info.stock_kernel_sha256 = Some(sha256::digest(STOCK_KERNEL));
+        assert_eq!(
+            patch_boot(&info, &other, &kernel).unwrap(),
+            pack(&other, &kernel).unwrap()
         );
 
         // an already patched boot, or another ROM's
@@ -1107,22 +1276,26 @@ mod tests {
     }
 
     #[test]
-    fn backup_never_overwritten() {
-        // an existing copy is kept even when the partition is stock again or not stock at all
-        assert_eq!(plan_backup(true, STOCK, STOCK).unwrap(), BackupAction::Keep);
+    fn backup_is_the_rom_image_when_only_that_is_known() {
+        // releases up to 1.2.7, and `camd gki flash`
+        let mut info = shared_info();
+        info.stock_kernel_sha256 = None;
+        let wanted = info.stock_boot(true);
+        let stock = boot(STOCK_KERNEL);
         assert_eq!(
-            plan_backup(true, &"ff".repeat(32), STOCK).unwrap(),
-            BackupAction::Keep
-        );
-    }
-
-    #[test]
-    fn backup_requires_stock_sha() {
-        assert_eq!(
-            plan_backup(false, STOCK, STOCK).unwrap(),
+            plan_backup(None, &stock, &wanted).unwrap(),
             BackupAction::Create
         );
-        assert!(plan_backup(false, &"ff".repeat(32), STOCK).is_err());
+        assert_eq!(
+            plan_backup(Some(&stock), &stock, &wanted).unwrap(),
+            BackupAction::Keep
+        );
+        // the copy is kept whatever is in the partition
+        assert_eq!(
+            plan_backup(Some(&stock), b"anything", &wanted).unwrap(),
+            BackupAction::Keep
+        );
+        assert!(plan_backup(None, &boot_of_other_rom(STOCK_KERNEL), &wanted).is_err());
     }
 
     #[test]

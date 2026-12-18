@@ -37,6 +37,17 @@ is there (the ROM package's `image/boot.img`). CI builds only targets without `s
 and stock kernel as its base. No 043 device was at hand: the kernel is the one tested on 088,
 and 043's boot image round-trips through `pack_boot.py` to its stock sha256.
 
+### ROMs that are not in `targets.json`
+
+ZUXOS 2.0.12.043 (2026-05) is not 2.0.11.043 (2026-03): another ROM with another boot image, and
+the same `uname -r` and build date as 088. Such a ROM needs no target of its own. The published
+`.json` carries `stock_kernel_sha256`; `camd gki install-kernel` and `camd gki patch` take any
+boot image whose kernel has that sha256, and pack into that image, so the ROM's own vbmeta stays.
+The Manager offers the kernel when the model and `uname -r` match (its own ROM's target comes
+first). Only `camd gki remove-lkm` still needs the ROM's target, for its `init_boot` recipe: the
+Manager hides it elsewhere. Releases up to 1.2.7 have no `stock_kernel_sha256` and fit only the
+ROMs they name.
+
 ## Legion Y900 (TB522FU)
 
 `y900g4-026` is the same recipe on another device: ZUXOS 2.0.15.026 (PRC) ships Google's
@@ -69,8 +80,8 @@ GKI signature blob and the AVB vbmeta behind it and updating the AVB footer, as 
     camd gki restore      # stock boot back: Cam loads as an LKM again
 
 `flash` refuses another model, ROM or stock kernel and a file whose sha256 differs from its
-`.json`, keeps the stock boot partition once (`/data/adb/cam/gki/boot<slot>-stock.img`, never
-overwritten), writes the running slot and reads it back. At boot-completed camd compares the
+`.json`, keeps the stock boot partition (`/data/adb/cam/gki/boot<slot>-stock.img`, taken from a
+stock boot only, and again after a ROM update), writes the running slot and reads it back. At boot-completed camd compares the
 running kernel with what was flashed (`gki_check.json`). `init_boot` keeps the LKM patch:
 caminit skips loading `camsu.ko` when Cam is already in the kernel. The stock (unpatched)
 `init_boot` of 088 is in the tablet's Download folder (sha256 in `targets.json`); 043's is `image/init_boot.img` of its ROM package.
@@ -82,8 +93,8 @@ If a flashed kernel does not boot: `fastboot flash boot_b gki/out/y700g5-088-sto
 
 Each `cam-v*` release carries `gki-<target>-<version>.Image.xz` and `.json` (built by
 `.github/workflows/build-gki.yml` with `build.sh --image-only`, which writes them to `gki/out/`).
-The Manager's Install page offers its own version's kernel when the `.json` matches the device,
-ROM and stock kernel, and runs
+The Manager's Install page offers its own version's kernel when the `.json` matches the device
+and stock kernel, and runs
 
     camd gki install-kernel <image.xz> --info <json>
 

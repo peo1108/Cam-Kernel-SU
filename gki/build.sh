@@ -211,7 +211,8 @@ for T in $TARGET $SHARERS; do
 import hashlib, json, sys
 targets, target, image, out, ksu, source_id = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
-info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
+# stock_kernel_sha256 lets other ROMs with this stock kernel take it (camd checks their boot)
+info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256", "stock_kernel_sha256")}
 info.update(target=target, cam_version=int(ksu), source_id=source_id,
             kernel_sha256=hashlib.sha256(open(image, "rb").read()).hexdigest())
 json.dump(info, open(out, "w"), indent=2)

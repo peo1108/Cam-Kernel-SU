@@ -7,7 +7,9 @@
     "stops unless the new Image says exactly the same. The stock boot partition is not in git",
     "(gki/out/<id>-stock/boot_b.img); its sha256 is.",
     "same_kernel_as: this ROM's boot partition holds exactly that target's stock kernel, so",
-    "build.sh <that target> writes this ROM's files too (one kernel build, one CI job)."
+    "build.sh <that target> writes this ROM's files too (one kernel build, one CI job).",
+    "A ROM that is not listed still takes a kernel built from its stock kernel: camd compares",
+    "stock_kernel_sha256 with the kernel in its boot partition. Listing it adds remove-lkm."
   ],
   "targets": [
     {

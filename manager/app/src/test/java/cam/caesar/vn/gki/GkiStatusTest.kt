@@ -242,6 +242,10 @@ class GkiStatusTest {
         val failed = status(lkm = true, bootIsStock = false, installed = 33406, checkOk = false)
         assertEquals(RootInstall(true, 33406, RootNote.DidNotBoot), failed.gkiInstall())
         assertEquals(RootInstall(false), failed.copy(bootIsStock = true).gkiInstall())
+        // going back to the stock boot is offered while the GKI that did not boot is in it
+        assertTrue(gkiChoices(failed, null).canUninstall)
+        assertFalse(gkiChoices(failed.copy(bootIsStock = true), null).canUninstall)
+        assertFalse(gkiChoices(failed.copy(stockBackup = false), null).canUninstall)
     }
 
     @Test

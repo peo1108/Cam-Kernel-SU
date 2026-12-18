@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.dropUnlessResumed
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +28,7 @@ import kotlinx.coroutines.withContext
 import cam.caesar.vn.R
 import cam.caesar.vn.getKernelVersion
 import cam.caesar.vn.gki.GkiChoices
+import cam.caesar.vn.gki.GkiLookup
 import cam.caesar.vn.gki.GkiRepository
 import cam.caesar.vn.gki.gkiInstallChoices
 import cam.caesar.vn.gki.opensOnGki
@@ -103,16 +105,27 @@ fun InstallScreen() {
         value = rootAvailable && withContext(Dispatchers.IO) { isCustomAvbKey() }
     }
     // Y700 Gen5, Y900: a GKI kernel with Cam built in, from the release feed (gki/)
-    val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable) {
+    // read again on the way back from the Flash screen, which may have changed boot or init_boot
+    var resumeCount by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) {
+        resumeCount++
+        onPauseOrDispose {}
+    }
+    var gkiLookup by remember { mutableStateOf<GkiLookup?>(null) }
+    val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable, resumeCount) {
         val status = if (rootAvailable) GkiRepository.status() else null
         // the switch shows at once; the feed answers later
-        value = status?.let { gkiInstallChoices(it, null) }
-        if (status != null) value = gkiInstallChoices(status, GkiRepository.lookup())
+        value = status?.let { gkiInstallChoices(it, gkiLookup) }
+        if (status != null) value = gkiInstallChoices(status, GkiRepository.lookup().also { gkiLookup = it })
     }
     var selectedGkiSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var gkiMethod by rememberSaveable { mutableStateOf<GkiMethod?>(null) }
     val hasGkiSide = gkiChoices?.shown(Build.MODEL) == true
     val gkiSide = hasGkiSide && (selectedGkiSide ?: (gkiChoices?.opensOnGki() == true))
+    // stay on the side that opened: installing or uninstalling must not swap the options underneath
+    LaunchedEffect(hasGkiSide) {
+        if (hasGkiSide && selectedGkiSide == null) selectedGkiSide = gkiSide
+    }
 
     val selectFileTip = stringResource(id = R.string.select_file_tip, defaultPartition)
     val selectFileTipNoGki = stringResource(id = R.string.select_file_tip_nogki)

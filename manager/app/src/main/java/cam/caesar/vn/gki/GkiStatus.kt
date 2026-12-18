@@ -90,6 +90,9 @@ data class RootInstall(val installed: Boolean, val version: Long? = null, val no
 /** GKI uninstalled in this boot: it still runs, boot is stock already. */
 private val GkiStatus.gkiRemoved get() = !lkm && !pending && bootIsStock == true
 
+/** The LKM runs although a GKI was written, and that GKI is still in boot. */
+private val GkiStatus.gkiDidNotBoot get() = lkm && !pending && check?.ok == false && bootIsStock != true
+
 /** The LKM; null when init_boot could not be read. */
 fun GkiStatus.lkmInstall(): RootInstall? = when {
     lkm -> RootInstall(true, version)
@@ -103,7 +106,7 @@ fun GkiStatus.gkiInstall(): RootInstall = when {
     pending -> RootInstall(true, installed?.camVersion, RootNote.RebootPending)
     gkiRemoved -> RootInstall(true, version, RootNote.Removed)
     !lkm -> RootInstall(true, version)
-    check?.ok == false && bootIsStock != true -> RootInstall(true, installed?.camVersion, RootNote.DidNotBoot)
+    gkiDidNotBoot -> RootInstall(true, installed?.camVersion, RootNote.DidNotBoot)
     else -> RootInstall(false)
 }
 
@@ -184,7 +187,7 @@ fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
         canInstall = status.lkm && !status.pending && offer != null,
         canUpdate = ownGki && !status.pending && offer != null && offer.info.sourceId != status.sourceId,
         // the copy is only ever taken from a stock boot, so it is always safe to write back
-        canUninstall = status.stockBackup && (runningGki || status.pending),
+        canUninstall = status.stockBackup && (runningGki || status.pending || status.gkiDidNotBoot),
         rebootPending = status.pending,
         checkFailed = status.check?.takeIf { !it.ok },
         runningVersion = status.version,

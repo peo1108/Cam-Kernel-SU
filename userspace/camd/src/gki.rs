@@ -820,7 +820,7 @@ mod device {
             "init_boot_lkm": init_boot.as_ref().map(|c| c.lkm),
             "init_boot_lkm_version": init_boot.as_ref().and_then(|c| c.lkm_version),
             "boot_is_stock": boot_is_stock(&slot),
-            "block_modules": init_boot.map(|c| c.block_modules).unwrap_or_default(),
+            "block_modules": init_boot.map_or_default(|c| c.block_modules),
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
         Ok(())

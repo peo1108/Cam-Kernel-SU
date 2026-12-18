@@ -162,8 +162,7 @@ pub fn contents(image: &[u8]) -> Result<Contents> {
     let text = |name: &str| {
         cpio.entry_by_name(name)
             .and_then(CpioEntry::data)
-            .map(|d| String::from_utf8_lossy(d).into_owned())
-            .unwrap_or_default()
+            .map_or_default(|d| String::from_utf8_lossy(d).into_owned())
     };
     let config = text(&boot_config_name());
     let lkm = is_patched(&cpio);

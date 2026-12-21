@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -146,13 +147,15 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
+import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import cam.caesar.vn.ui.component.expand.expandClick
 import cam.caesar.vn.ui.component.expand.expandSource
@@ -754,12 +757,17 @@ private fun GroupItem(
             Image(
                 modifier = Modifier
                     .padding(start = 8.dp)
+                    .size(width = 10.dp, height = 16.dp)
+                    .wrapContentSize(unbounded = true)
+                    .size(width = 12.dp, height = 32.dp)
                     .graphicsLayer {
                         if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
                         rotationZ = arrowRotation
-                    }
-                    .size(width = 10.dp, height = 16.dp),
-                imageVector = MiuixIcons.Symbol.ChevronForward.toImageVector(),
+                    },
+                painter = rememberSymbolPainter(
+                    MiuixIcons.Symbol.Next,
+                    weight = SymbolWeights.Light,
+                ),
                 contentDescription = null,
                 colorFilter = ColorFilter.tint(colorScheme.onSurfaceVariantActions),
             )

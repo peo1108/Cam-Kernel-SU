@@ -70,6 +70,13 @@ class FixesTest(unittest.TestCase):
     def test_the_y700_has_a_series(self):
         self.assertEqual([t["id"] for t, _ in self.series()], ["y700g5-088"])
 
+    def test_fixes_have_what_check_fixes_reads(self):
+        for t in TARGETS:
+            if "fixes" in t:
+                self.assertRegex(t["fixes"]["branch"], r"^android\d+-", t["id"])
+                with open(os.path.join(HERE, t["id"], "built_files.txt"), encoding="utf-8") as f:
+                    self.assertIn("mm/madvise.c", f.read().split(), t["id"])
+
     def test_fixes_dir_has_a_numbered_series(self):
         for t, patches in self.series():
             self.assertEqual([n[:5] for n, _ in patches],

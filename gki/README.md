@@ -89,11 +89,18 @@ fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Desig
   Manager know what runs, also after `fastboot boot`.
 - `fixes/NOTES.md` has the hand edits, what must ship together, and every commit read and left out.
 
-Before a new series goes out (look at Google's branch monthly):
+`upstream-watch.yml` reads Google's branch every day (`scripts/upstream_watch.sh gki <dir>`, about 20 s, no
+kernel clone) and keeps one issue, label `upstream-gki`, with the commits that fix a CVE in built-in code or
+touch a file of the series, until each is in the series or noted. `y700g5-088/built_files.txt` says what is
+built in; after a change of the stock kernel make it again from the build's `dist/vmlinux`:
 
-1. `git fetch` the branch into a `kernel/common` clone and run
-   `python3 gki/check_fixes.py --repo <clone> --rev <branch>`. Read each commit it lists, then add it as
-   the next `NNNN-*.patch` (`git cherry-pick -x`, `git format-patch --zero-commit --no-signature`) or note
+    llvm-dwarfdump --show-sources vmlinux | sed -n 's#^/proc/self/cwd/common/##p' |
+        grep -vE '^(out|\.\.)/|kernelsu/|/@/' | sort -u
+
+Before a new series goes out:
+
+1. `python3 gki/check_fixes.py --cves <clone of vulns.git>` (or read the issue). Read each commit it
+   lists, then add it from a `kernel/common` clone as the next `NNNN-*.patch` (`git cherry-pick -x`, `git format-patch --zero-commit --no-signature`) or note
    it. Android's follow-ups have no `Fixes:` tag; missing eight of them gave 48 lock warnings on the tablet.
 2. `scripts/qemu_gki_stress.sh <image>` on the new build: no wrong result, no kernel warning.
 3. `fastboot boot` on the tablet, then the usual device checks.

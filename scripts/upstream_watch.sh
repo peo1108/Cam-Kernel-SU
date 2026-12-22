@@ -2,7 +2,7 @@
 # Says what is new in a project Cam follows, for upstream-watch.yml (which opens, updates or
 # closes one issue per project) and for running by hand.
 #
-#   scripts/upstream_watch.sh <kernelsu|teesimulator|chunqiu> <out-dir>
+#   scripts/upstream_watch.sh <kernelsu|teesimulator|chunqiu|gki> <out-dir>
 #
 # Something new: writes <out-dir>/title and <out-dir>/body.md. Nothing new: writes neither.
 #
@@ -11,12 +11,14 @@
 # - teesimulator: commits after "seen" in .github/upstream-watch.json.
 # - chunqiu: commits after "seen" that change Chunqiu's check list (its "path"), with the
 #   headings they add: a new heading is usually a new check.
+# - gki: commits of the Google branch the fixed GKI takes its patches from that the series neither
+#   has nor notes (gki/check_fixes.py; the pins are the series and its NOTES.md).
 #
 # Duck Detector has its own watch (duck-watch.yml). Needs git, jq and gh (logged in, or GH_TOKEN).
 set -euo pipefail
 
-source=${1:?usage: upstream_watch.sh <kernelsu|teesimulator|chunqiu> <out-dir>}
-out=${2:?usage: upstream_watch.sh <kernelsu|teesimulator|chunqiu> <out-dir>}
+source=${1:?usage: upstream_watch.sh <kernelsu|teesimulator|chunqiu|gki> <out-dir>}
+out=${2:?usage: upstream_watch.sh <kernelsu|teesimulator|chunqiu|gki> <out-dir>}
 root=$(git rev-parse --show-toplevel)
 pins=${UPSTREAM_PINS:-$root/.github/upstream-watch.json}
 mkdir -p "$out"
@@ -242,9 +244,22 @@ chunqiu() {
   } > "$out/body.md"
 }
 
+gki() {
+  local tmp
+  tmp=$(mktemp -d)
+  # shellcheck disable=SC2064 # expand now: tmp is local
+  trap "rm -rf '$tmp'" RETURN
+  # which commit fixes which CVE, kept by the kernel's CVE team; only the .sha1 files are read
+  git clone --quiet --depth 1 --no-checkout "${VULNS_URL:-https://git.kernel.org/pub/scm/linux/security/vulns.git}" "$tmp/vulns"
+  git -C "$tmp/vulns" sparse-checkout set --no-cone '/cve/published/*/*.sha1'
+  git -C "$tmp/vulns" checkout --quiet
+  python3 "$root/gki/check_fixes.py" --cves "$tmp/vulns" --out "$out"
+}
+
 case "$source" in
   kernelsu) kernelsu ;;
   teesimulator) teesimulator ;;
   chunqiu) chunqiu ;;
+  gki) gki ;;
   *) echo "unknown source: $source" >&2; exit 2 ;;
 esac

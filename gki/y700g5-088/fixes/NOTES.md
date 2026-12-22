@@ -18,8 +18,8 @@ stutter (0088-0109). Booted and measured on the TB323FU on 2026-12-22 (row 114 o
 
 ## Read and left out
 
-`gki/check_fixes.py` lists every commit of the branch that touches a file of the series and is neither in
-it nor on a line below.
+`gki/check_fixes.py` lists every commit of the branch that touches a file of the series, or fixes a CVE in
+code built into the Image, and is neither in it nor on a line below.
 
 - `a3a244d684a6` cleancache read in f2fs, not a security fix (2026-06-06 ANDROID: f2fs: fix incorrect condition check for cleancache)
 - `8f0cb6d049b5` fixes the binder netlink reports, a feature this kernel does not have (2026-02-10 BACKPORT: FROMGIT: binder: fix UAF in binder_netlink_report())
@@ -124,6 +124,11 @@ Not tested: pen, keyboard, controller, USB audio and display output, a night unp
 The survey of 2026-12-22 started at 2025-08-15, but the ROM's kernel also lacks some stable fixes from May to
 August 2025 (code built into the Image). Not added while the 109 are being tried on the tablet. "conflicts" can
 also mean that the ROM has the change in another form.
+
+Google reverted three of them on this branch, do not take them without reading why: `53f42776e435`
+(CVE-2025-38062, by `5035b6dea6fc`), `e6a46719a236` (CVE-2025-38040, by `dd2cdf31a02e`) and `f9c1bdf24615`
+(CVE-2025-38141, by `1d7d3adfa49d`). The first daily check (2026-12-22) also found commits this list lacks;
+they are in the `upstream-gki` issue.
 
 - `1d1e1efad1cf` CVE-2025-38072, applies (2025-05-29 libnvdimm/labels: Fix divide error in nd_label_data_init())
 - `28756f22de48` CVE-2025-38057, applies (2025-05-29 espintcp: fix skb leaks)

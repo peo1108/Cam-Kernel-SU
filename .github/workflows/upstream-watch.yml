@@ -2,10 +2,12 @@ name: Upstream Watch
 
 # Once a day, look for what is new in the projects Cam follows besides Duck Detector (that one is
 # duck-watch.yml): KernelSU commits main has not merged, TEESimulator commits after the one Cam
-# read, and changes to Chunqiu's check list. scripts/upstream_watch.sh decides what is new; this
+# read, changes to Chunqiu's check list, and commits of Google's kernel branch the fixed GKI lacks
+# (gki/check_fixes.py). scripts/upstream_watch.sh decides what is new; this
 # job keeps one issue per project (label upstream-<project>): opened when something is new,
 # updated on later runs, closed by itself once there is nothing left (KernelSU merged, or the
-# "seen" pin in .github/upstream-watch.json moved to the newest commit). Nothing here merges or
+# "seen" pin in .github/upstream-watch.json moved to the newest commit, or every GKI commit is in
+# the series or its NOTES.md). Nothing here merges or
 # changes code. docs/CAM_CHANGES.md row 97.
 
 on:
@@ -23,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [kernelsu, teesimulator, chunqiu]
+        source: [kernelsu, teesimulator, chunqiu, gki]
     steps:
       - uses: actions/checkout@v4
         with:

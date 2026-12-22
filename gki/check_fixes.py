@@ -5,13 +5,18 @@ it every day.
 
     python3 gki/check_fixes.py [target] [--cves <vulns clone>] [--out <dir>]
 
-Two lists:
+Three lists:
 - commits that touch a file of the series. Android's own follow-ups carry no "Fixes:" tag, so a
   search for tags misses them: the first build with the MADV_DONTNEED patches lacked eight, and the
   tablet logged 48 lock warnings.
 - with --cves, commits that fix a CVE in code built into the Image (the target's built_files.txt).
   A CVE can be assigned long after the fix, so the whole branch is read every time. The clone is
   https://git.kernel.org/pub/scm/linux/security/vulns.git (cve/published/*/*.sha1).
+- with --cves, fixes of the stable branch (6.12.y) that Google's branch does not have. Google takes
+  only a few of them: 2,370 CVEs in built-in code were missing on 2026-12-23. Listed are the CVEs
+  published after the commit of the clone that NOTES.md names ("CVE list read up to `<hash>`"), in
+  code an app without root or a plugged-in device reaches and of a kind that crashes, hangs or loses data (STABLE_*). Once they are
+  read, write the new commit there.
 
 Every commit listed has to be read: add it to the series, or note it in NOTES.md as
 "- `<hash>` <reason>". Exit status 1 while a list is not empty. With --out the lists go to
@@ -26,6 +31,7 @@ import glob
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 import urllib.parse
@@ -33,6 +39,23 @@ import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 COMMON = "https://android.googlesource.com/kernel/common"
+STABLE = "https://git.kernel.org/stable/c"
+STABLE_AREAS = re.compile(
+    r"^(?:block/|mm/|net/(?:core|ipv4|ipv6|unix)/|sound/(?:core|usb)/"
+    r"|drivers/(?:android|hid|input/joystick|usb/core)/|fs/(?:exfat|f2fs|fuse|proc)/|fs/[a-z_]+\.c$"
+    r"|kernel/(?:futex|locking|time)/|kernel/(?:exit|fork|signal)\.c$)")
+# needs root, or something this kernel or Android does not have or set up
+STABLE_SKIP = re.compile(
+    r"\b(?:bpf|sockmap|xdp|ioam6?|rpl|seg6|srv6|ip6?_vti|vti6?|ip6?_gre|gre|erspan|ipip|sit|xfrm6?|changelink"
+    r"|netfilter|hugetlb|memory_hotplug|ksm|nommu|32-?bit|virtio-?fs)\b", re.I)
+# every app is in this code all the time: listed whatever the title says
+STABLE_CORE = re.compile(
+    r"^(?:drivers/android/|kernel/futex/|net/unix/|fs/fuse/|fs/(?:eventpoll|userfaultfd)\.c$"
+    r"|mm/(?:filemap|memory|rmap|userfaultfd)\.c$)")
+# elsewhere: what a crash, a hang or lost data is called in a title
+STABLE_KIND = re.compile(
+    r"use-after-free|\buaf\b|out-of-bounds|\boob\b|overflow|\brac(?:e|es|y|ing)\b|refcount"
+    r"|crash|double|barrier|deadlock|livelock|lockup|\bhang|infinite|data loss|corrupt|null\b|null-ptr|panic|stale|uninit", re.I)
 ORIGIN = re.compile(r"(?:Upstream commit|cherry picked from commit|^commit) ([0-9a-f]{40})", re.M)
 
 Commit = collections.namedtuple("Commit", "hash date subject origins files")
@@ -119,18 +142,74 @@ def with_cve(commits, cves, built):
     return out
 
 
-def report(target, branch, fixes, companions):
+def read_up_to(notes):
+    """The commit of vulns.git whose CVEs have been read, from NOTES.md."""
+    m = re.search(r"^CVE list read up to `([0-9a-f]{40})`", notes, re.M)
+    return m and m.group(1)
+
+
+def fixed_in_stable(dyad, release):
+    """(version, commit) of the fix the stable branch of release got after it, for a bug release has."""
+    def number(v):
+        return tuple(int(x) for x in v.split(".")) if re.fullmatch(r"\d+(\.\d+)*", v) else None
+
+    have = number(release)
+    for line in dyad.splitlines():
+        if line.startswith("#") or line.count(":") != 3:
+            continue
+        since, _, fixed, commit = line.strip().split(":")
+        a, b = number(since), number(fixed)
+        if a and b and a <= have < b and b[:2] == have[:2]:
+            return fixed, commit
+    return None
+
+
+def worth_reading(title, files, built):
+    if STABLE_SKIP.search(title):
+        return False
+    return (any(STABLE_CORE.match(f) for f in files & built)
+            or bool(STABLE_KIND.search(title)) and any(STABLE_AREAS.match(f) for f in files & built))
+
+
+def git(clone, *args):
+    return subprocess.run(["git", "-C", clone, *args], check=True, capture_output=True).stdout.decode("utf-8", "replace")
+
+
+def stable_fixes(clone, since, release, built, known):
+    """(commit, CVEs) for the CVEs published after since; date is the version with the fix."""
+    if subprocess.run(["git", "-C", clone, "cat-file", "-e", since + "^{commit}"], capture_output=True).returncode:
+        git(clone, "fetch", "-q", "--depth", "1", "origin", since)
+    new = git(clone, "diff", "--name-only", "--no-renames", "--diff-filter=A", since, "HEAD", "--", "cve/published")
+    out = {}
+    for path in sorted(p[:-len(".dyad")] for p in new.split() if p.endswith(".dyad")):
+        fix = fixed_in_stable(git(clone, "show", f"HEAD:{path}.dyad"), release)
+        if not fix:
+            continue
+        cna = json.loads(git(clone, "show", f"HEAD:{path}.json"))["containers"]["cna"]
+        files = frozenset(f for a in cna.get("affected", []) for f in a.get("programFiles", []))
+        origins = frozenset(git(clone, "show", f"HEAD:{path}.sha1").split())
+        if worth_reading(cna.get("title", ""), files, built) and not ({fix[1]} | origins) & known:
+            out.setdefault(Commit(fix[1], fix[0], cna["title"], origins, files), []).append(os.path.basename(path))
+    return list(out.items())
+
+
+def report(target, branch, fixes, companions, stable=(), head=None):
     """Title and body of the issue."""
     def line(c, extra=""):
         return f"- [`{c.hash[:12]}`]({COMMON}/+/{c.hash}) {extra}{c.subject} ({c.date})"
 
     parts = [f"{len(fixes)} security"] if fixes else []
     parts += [f"{len(companions)} in patched files"] if companions else []
-    body = [f"Google's `{branch}` has commits that the fixed series of `{target['id']}` neither has nor notes."]
+    parts += [f"{len(stable)} in stable only"] if stable else []
+    body = [f"Google's `{branch}` or the stable branch has commits that the fixed series of `{target['id']}` neither has nor notes."]
     if fixes:
         body += ["", "### Fixes a CVE, in code built into the Image", *(line(c, ", ".join(i) + ": ") for c, i in fixes)]
     if companions:
         body += ["", "### Touches a file of the series", *(line(c) for c in companions)]
+    if stable:
+        body += ["", "### Fixes a CVE in the stable branch, not in Google's",
+                 *(f"- [`{c.hash[:12]}`]({STABLE}/{c.hash}) {', '.join(i)}: {c.subject} ({c.date})" for c, i in stable),
+                 "", f"Once these are read, write in `NOTES.md`: CVE list read up to `{head}`"]
     body += ["", "### What to do",
              f"Read each one: add it to `{target['fixes']['dir']}` or note it in its `NOTES.md` as "
              "``- `<hash>` <reason>`` (`gki/README.md`, \"The fixed variant\"). The issue closes itself on the next run."]
@@ -152,7 +231,8 @@ def main():
             with open(os.path.join(folder, name), encoding="utf-8", errors="replace") as f:
                 patches.append(f.read())
     with open(os.path.join(folder, "NOTES.md"), encoding="utf-8") as f:
-        notes = skipped(f.read())
+        text = f.read()
+    notes, since = skipped(text), read_up_to(text)
     cves = read_cves(args.cves) if args.cves else {}
     branch = target["fixes"]["branch"]
     ref = f"refs/heads/{branch}"
@@ -162,21 +242,27 @@ def main():
     in_rom = frozenset().union(*(c.origins for c in read_log(ref, base)))
     files = touched(patches)
     in_series = included(patches)
-    fixes = []
+    fixes, stable, head = [], [], None
     if cves:
         with open(os.path.join(HERE, args.target, "built_files.txt"), encoding="utf-8") as f:
             built = set(f.read().split())
         fixes = with_cve(missing(log, in_series, notes, in_rom), cves, built)
+        if since:
+            known = in_series | in_rom | frozenset().union(*({c.hash} | c.origins for c in log))
+            head = git(args.cves, "rev-parse", "HEAD").strip()
+            stable = [(c, i) for c, i in stable_fixes(args.cves, since, target["release"].split("-")[0], built, known)
+                      if missing([c], set(), notes)]
     listed = {c.hash for c, _ in fixes}
     near = [c for c in log if c.files & files]
     companions = [c for c in missing(near, in_series, notes) if c.hash not in listed]
 
     print(f"{len(patches)} patches, {len(log)} commits on {branch}, {len(near)} touch their files, "
-          f"{len(notes)} noted; to read: {len(fixes)} with a CVE, {len(companions)} others", file=sys.stderr)
+          f"{len(notes)} noted; to read: {len(fixes)} with a CVE, {len(companions)} others, "
+          f"{len(stable)} in stable only", file=sys.stderr)
     if args.out:
         os.makedirs(args.out, exist_ok=True)
-        if fixes or companions:
-            title, body = report(target, branch, fixes, companions)
+        if fixes or companions or stable:
+            title, body = report(target, branch, fixes, companions, stable, head)
             for name, text in (("title", title + "\n"), ("body.md", body)):
                 with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
@@ -185,7 +271,9 @@ def main():
         print(c.hash[:12], c.date, ",".join(ids), c.subject)
     for c in companions:
         print(c.hash[:12], c.date, c.subject)
-    return 1 if fixes or companions else 0
+    for c, ids in stable:
+        print(c.hash[:12], c.date, ",".join(ids), c.subject)
+    return 1 if fixes or companions or stable else 0
 
 
 if __name__ == "__main__":

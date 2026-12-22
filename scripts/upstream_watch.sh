@@ -249,7 +249,8 @@ gki() {
   tmp=$(mktemp -d)
   # shellcheck disable=SC2064 # expand now: tmp is local
   trap "rm -rf '$tmp'" RETURN
-  # which commit fixes which CVE, kept by the kernel's CVE team; only the .sha1 files are read
+  # which commit fixes which CVE, kept by the kernel's CVE team; only the .sha1 files are checked out, the
+  # stable part reads the rest of new CVEs with git show
   git clone --quiet --depth 1 --no-checkout "${VULNS_URL:-https://git.kernel.org/pub/scm/linux/security/vulns.git}" "$tmp/vulns"
   git -C "$tmp/vulns" sparse-checkout set --no-cone '/cve/published/*/*.sha1'
   git -C "$tmp/vulns" checkout --quiet

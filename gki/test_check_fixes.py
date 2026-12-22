@@ -1,5 +1,7 @@
 """gki/check_fixes.py: which commits of Google's branch the fixed series still lacks."""
+import json
 import os
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -78,6 +80,67 @@ class CheckFixesTest(unittest.TestCase):
         self.assertEqual(title, "GKI t: 1 security, 1 in patched files commit(s) to read")
         self.assertIn(f"/+/{A}) CVE-1: subject (2026-01-02)", body)
         self.assertIn(f"/+/{B}) subject (2026-01-02)", body)
+
+    def test_read_up_to(self):
+        self.assertEqual(check_fixes.read_up_to(f"x\nCVE list read up to `{A}` (2026-12-21).\n"), A)
+        self.assertIsNone(check_fixes.read_up_to("# Notes\n"))
+
+    def test_fixed_in_stable(self):
+        def dyad(*pairs):
+            return "# dyad version: 1.2.0\n" + "\n".join(":".join(p) for p in pairs) + "\n"
+        fixed = check_fixes.fixed_in_stable
+        self.assertEqual(fixed(dyad(("5.15", B, "6.12.40", A), ("5.15", B, "6.16", C)), "6.12.30"), ("6.12.40", A))
+        self.assertEqual(fixed(dyad(("0", "0", "6.12.31", A)), "6.12.30"), ("6.12.31", A))
+        # the ROM has the fix, the bug came later, or only another branch is fixed
+        self.assertIsNone(fixed(dyad(("5.15", B, "6.12.30", A)), "6.12.30"))
+        self.assertIsNone(fixed(dyad(("6.12.35", B, "6.12.40", A)), "6.12.30"))
+        self.assertIsNone(fixed(dyad(("6.13", B, "6.12.40", A)), "6.12.30"))
+        self.assertIsNone(fixed(dyad(("5.15", B, "6.16", A)), "6.12.30"))
+
+    def test_worth_reading(self):
+        built = {"kernel/futex/pi.c", "net/ipv6/ioam6.c", "net/sched/sch_sfq.c", "fs/eventpoll.c"}
+        self.assertTrue(check_fixes.worth_reading("futex: Fix a race", {"kernel/futex/pi.c"}, built))
+        self.assertTrue(check_fixes.worth_reading("eventpoll: fix use-after-free", {"fs/eventpoll.c"}, built))
+        self.assertFalse(check_fixes.worth_reading("ipv6: ioam: fix OOB", {"net/ipv6/ioam6.c"}, built))
+        self.assertFalse(check_fixes.worth_reading("net_sched: fix a race", {"net/sched/sch_sfq.c"}, built))
+        self.assertFalse(check_fixes.worth_reading("mm: fix a race", {"mm/not_built.c"}, built))
+        self.assertFalse(check_fixes.worth_reading("usb: Tidy up", {"drivers/usb/core/hub.c"}, {"drivers/usb/core/hub.c"}))
+        # code every app uses: whatever the title says
+        self.assertTrue(check_fixes.worth_reading("futex: Tidy up", {"kernel/futex/pi.c"}, built))
+
+    def test_stable_fixes_reads_only_cves_published_since_the_pin(self):
+        def add(cve, title, commit_, origin, path):
+            for ext, text in (("dyad", f"5.15:{D}:6.12.40:{commit_}\n"), ("sha1", origin + "\n"),
+                              ("json", json.dumps({"containers": {"cna": {"title": title, "affected": [
+                                  {"programFiles": [path]}]}}}))):
+                with open(os.path.join(folder, f"{cve}.{ext}"), "w", encoding="utf-8") as f:
+                    f.write(text)
+            git("add", "-A")
+            git("commit", "-q", "-m", cve)
+
+        def git(*args):
+            return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as d:
+            folder = os.path.join(d, "cve/published/2026")
+            os.makedirs(folder)
+            git("init", "-q")
+            add("CVE-2026-1", "mm: fix a race read before", A, B, "mm/gup.c")
+            pin = git("rev-parse", "HEAD")
+            add("CVE-2026-2", "mm: fix a new race", B, C, "mm/gup.c")
+            add("CVE-2026-3", "mm: fix a race, Google has it", C, A, "mm/gup.c")
+            found = check_fixes.stable_fixes(d, pin, "6.12.30", {"mm/gup.c"}, {A})
+        self.assertEqual(found, [(Commit(B, "6.12.40", "mm: fix a new race", frozenset({C}), frozenset({"mm/gup.c"})),
+                                  ["CVE-2026-2"])])
+
+    def test_report_lists_stable_fixes_with_the_pin_to_write(self):
+        target = {"id": "t", "fixes": {"dir": "gki/t/fixes"}}
+        title, body = check_fixes.report(target, "br", [], [], [(Commit(A, "6.12.40", "mm: x", frozenset(), frozenset()),
+                                                                 ["CVE-1"])], B)
+        self.assertEqual(title, "GKI t: 1 in stable only commit(s) to read")
+        self.assertIn(f"- [`{A[:12]}`](https://git.kernel.org/stable/c/{A}) CVE-1: mm: x (6.12.40)", body)
+        self.assertIn(f"CVE list read up to `{B}`", body)
 
 
 if __name__ == "__main__":

@@ -134,6 +134,36 @@ class CheckFixesTest(unittest.TestCase):
         self.assertEqual(found, [(Commit(B, "6.12.40", "mm: fix a new race", frozenset({C}), frozenset({"mm/gup.c"})),
                                   ["CVE-2026-2"])])
 
+    def test_follow_ups_of_the_series_on_the_stable_branch(self):
+        ours, upstream, own = "a" * 40, "b" * 40, "c" * 40
+        series = check_fixes.named([f"commit {upstream} upstream.\n(cherry picked from commit {ours})\n"])
+        self.assertEqual(series, {ours, upstream})
+
+        def entry(n, message):
+            return {"commit": n * 40, "parents": ["0" * 40], "message": message,
+                    "committer": {"time": "Mon Dec 01 10:00:00 2025 +0100"}}
+        log = check_fixes.parse_log([
+            entry("1", f'x: Fix missing unlock\n\nFixes: {ours[:12]} ("x")\n'),
+            entry("2", f'x: More\n\nFixes: {upstream[:12]} ("x")\n'),
+            entry("3", f'Revert "x"\n\nThis reverts commit {ours}.\n'),
+            entry("4", f'y: Unrelated\n\nFixes: {own[:12]} ("y")\n'),
+            entry("5", f'x: Taken\n\ncommit {own} upstream.\n\nFixes: {ours[:12]} ("x")\n'),
+            entry("6", f'x: Noted\n\nFixes: {ours[:12]} ("x")\n')])
+        found = check_fixes.follow_ups(log, series | {own}, {"6" * 12: "read"})
+        self.assertEqual([c.hash[0] for c in found], ["1", "2", "3", "4"])
+        self.assertEqual([c.hash[0] for c in check_fixes.follow_ups(log, series, {"6" * 12: "read"})], ["1", "2", "3", "5"])
+
+    def test_stable_log_read_up_to(self):
+        self.assertEqual(check_fixes.read_up_to(f"Stable branch read up to `{'d' * 40}` (6.12.123).\n", "Stable branch"), "d" * 40)
+        self.assertIsNone(check_fixes.read_up_to("nothing", "Stable branch"))
+
+    def test_report_lists_follow_ups(self):
+        c = check_fixes.Commit("e" * 40, "2025-12-01", "x: Fix missing unlock", frozenset(), frozenset())
+        title, body = check_fixes.report({"id": "t", "fixes": {"dir": "d"}}, "b", [], [], follow=[c], tip="f" * 40)
+        self.assertIn("1 correcting the series", title)
+        self.assertIn("x: Fix missing unlock", body)
+        self.assertIn(f"Stable branch read up to `{'f' * 40}`", body)
+
     def test_report_lists_stable_fixes_with_the_pin_to_write(self):
         target = {"id": "t", "fixes": {"dir": "gki/t/fixes"}}
         title, body = check_fixes.report(target, "br", [], [], [(Commit(A, "6.12.40", "mm: x", frozenset(), frozenset()),

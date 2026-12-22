@@ -338,6 +338,27 @@ Not tested: pen, keyboard, controller and display output, a night unplugged.
 Not tested: a device with USB Audio 3, forwarded UDP and IPv4/IPv6 change (0116 and 0117 on their real path; the tablet
 has no SIM and shares no network), long use.
 
+### Third batch, 2026-12-23
+
+33447 (`+5df9e8`): version, config and `vmlinux.symvers` match the ROM. Not released yet.
+
+- Five bugs reproduced on the ROM's kernel (x86_64, KASAN) and gone with the series: `PAGEMAP_SCAN` without a buffer (0124),
+  a TLS socket's error queue (0128) and repeated `IPV6_DSTOPTS` (0132) panic, reading `/proc/net/dev_snmp6` while devices
+  go is a use after free (0126), and epolls nest 400 deep instead of 4 (0120). The first, third and last also on the arm64
+  images in QEMU: 33440 against 33447. From `adb shell` SELinux refuses `PAGEMAP_SCAN`; not checked from an app.
+- The debug kernel against the one with 0001-0109: kselftest, LTP (mm, syscalls, cve) and HID, no result worse. All groups ran with
+  0120-0167; memory and binder load, af_unix, epoll, futex, net and HID again with 0168-0171. Failing now and then on the
+  ROM's kernel too: `futex_requeue` (18 of 150), `epoll16` (1 of 25), `tcp_fastopen_backup_key.sh` (needs more than 150 s).
+  One HID test (`TestLG_043e_9aa1::test_creation`) failed once and passed 18 of 18 repeats.
+- `pwnescape` (CVE-2026-99999, 0058) proves nothing in these VMs: no TUN in the config.
+- On the TB323FU: `device_smoke.sh` 15/15, all 505 modules, Duck Detector (2026.12.22) 0 Danger and the two USB debugging
+  warnings; 75 s of memory, binder, FUSE, exFAT, network and app start load without a wrong result; exFAT clean in `fsck`
+  and the same after a remount; 17 of 20 forced suspends, the other 3 refused for an alarm about to fire, the same on 33442.
+- 11 normal starts: `warn_count` 5, twice 9 (the count and rate of the audio driver's warnings above; the log was gone
+  before they could be read).
+
+Not tested: games, performance and temperature, long use, 0168 with a USB audio device.
+
 ## Undecided
 
 Read for the second batch and left for Cam to decide; all apply cleanly.

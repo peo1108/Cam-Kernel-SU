@@ -86,6 +86,22 @@ it nor on a line below.
 - `123bcd8f42b7` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 pidfs: improve multi-threaded exec and premature thread-group leader exit polling)
 - `d40ca27602ea` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 fuse: Return EPERM rather than ENOSYS from link())
 
+## Tested deeper on 2026-12-22
+
+Two debug kernels for x86_64 VMs (KASAN, lockdep, kmemleak, DEBUG_VM), the ROM's source without and with the
+series, ran the same tests side by side: kselftest (mm, net, epoll, af_unix, binderfs, futex, HID, proc, seccomp,
+user_events and others), LTP (mm, syscalls, cve), f2fs with and without compression under fsstress and then
+fsck. On the TB323FU: 20 reboots of each variant, 100 s of memory and binder load, FUSE and exFAT copies,
+100 suspend cycles. Only two differences or oddities, neither one a fault of the series:
+
+- LTP `connect02` (`cve-2018-9568`) passes on the ROM's kernel and is skipped on this one: 0085 removes the
+  socket option `IPV6_ADDRFORM`, as upstream did. `setsockopt` answers `ENOPROTOOPT`.
+- `regulator_bulk_free` (`drivers/regulator/core.c:2395`) warns 4 or 8 times in some boots, from the vendor audio
+  driver (`lpass_cdc_add_child_devices`): 3 of 20 boots with the series, 4 of 20 without it. `warn_count` is then
+  9 or 13 instead of 5.
+
+Not tested: pen, keyboard, controller, USB audio and display output, a night unplugged.
+
 ## Next batch: known CVEs older than the first survey
 
 The survey of 2026-12-22 started at 2025-08-15, but the ROM's kernel also lacks some stable fixes from May to

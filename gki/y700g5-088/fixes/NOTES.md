@@ -1,9 +1,9 @@
 # Notes on the fixed series
 
-167 patches on top of the ROM's `1750f757fabe`. 119 come from `android16-6.12-2025-09` (Google's branch with
+171 patches on top of the ROM's `1750f757fabe`. 119 come from `android16-6.12-2025-09` (Google's branch with
 the same KMI, 5): 87 security fixes (0001-0087, picked from the commits after 2025-08-14), 22 against
-stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 48 come from the stable branch
-(0120-0167, "Third batch"). 0001-0109 booted and were
+stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 52 come from the stable branch
+(0120-0171, "Third batch"). 0001-0109 booted and were
 measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
 
 0110-0119 were built (33440, `+4434cc`: version, config and `vmlinux.symvers` match) and booted on the tablet
@@ -42,6 +42,11 @@ module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-
 - USB: 0122 (CVE-2025-39760), 0127 audio (CVE-2025-40269), 0137 xpad (CVE-2026-63943), 0148 nintendo
   (CVE-2026-80772), 0150 usbfs (CVE-2026-80824)
 
+- follow-ups without a CVE, found by their `Fixes:` line: 0168 for 0127 (its backport returned with the mutex held), 0169
+  for 0054 (af_unix garbage collection, only on CPUs that reorder writes, such as arm64), 0170 for 0016 (one more way to
+  write the page cache through ESP), 0171 for 0011 (Logitech receiver). 0011, 0016 and 0054 are in releases since
+  1.2.8-beta.3 without them.
+
 0159-0167 were days to weeks old when taken (6.12.117 to 6.12.122): look for follow-ups.
 
 ## Edited by hand
@@ -62,7 +67,7 @@ module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-
 0098-0101 (`MADV_DONTNEED` under the per-VMA lock) must never ship without 0102-0109
 (`mm/pgsize_migration.c`): without them `linker_ctx()` walks the VMA tree without its lock.
 0114 goes with 0115, 0118 with 0119, 0120 with 0133 and 0135, 0130 with 0155, 0140 with 0143, 0142 with 0159, 0156
-with 0157.
+with 0157, 0127 with 0168.
 
 ## Read and left out
 
@@ -250,6 +255,14 @@ fixes, in the areas an app can reach (`STABLE_AREAS`, `STABLE_CORE` and `STABLE_
 write the new commit here.
 
 CVE list read up to `0742804fceffb40730dbf7ccfa32d03601c2b0c3` (2026-12-22).
+
+It lists commits of the stable branch that correct or revert a patch of the series too, CVE or not. All of 6.12.31 to
+6.12.123 was searched for the 171 patches.
+
+Stable branch read up to `013075f5de70b3c9e3d12bd3fd15e18faad91552` (6.12.123).
+
+- `6767d70cf46f` openvswitch is not built in (2026-09-07 openvswitch: only skb_tx_error() a packet we are about to drop)
+- `17a586d2da5e` needs the private futex hash, which 6.12.30 does not have (2026-12-14 futex: Don't check lock_ptr of an unqueued requeue-PI waiter)
 
 Read for the third batch and not taken, by reading, not by testing (CVE numbers):
 

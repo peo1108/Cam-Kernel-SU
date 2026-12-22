@@ -93,7 +93,8 @@ fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Desig
 `upstream-watch.yml` reads Google's branch every day (`scripts/upstream_watch.sh gki <dir>`, about a
 minute, no kernel clone) and keeps one issue, label `upstream-gki`, with the commits that fix a CVE in built-in code or
 touch a file of the series, until each is in the series or noted. It also lists new CVEs that only the stable branch
-fixes, in areas apps reach, until `NOTES.md` names a newer commit of the CVE list ("The stable branch" there). `y700g5-088/built_files.txt` says what is
+fixes, in areas apps reach, until `NOTES.md` names a newer commit of the CVE list, and commits
+there that correct a patch of the series, CVE or not ("The stable branch" in `NOTES.md`). `y700g5-088/built_files.txt` says what is
 built in; after a change of the stock kernel make it again from the build's `dist/vmlinux`:
 
     llvm-dwarfdump --show-sources vmlinux | sed -n 's#^/proc/self/cwd/common/##p' |

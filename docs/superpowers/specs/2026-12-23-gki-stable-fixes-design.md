@@ -30,11 +30,13 @@ nhánh Google đều chưa có. Đa số không chạm tới được trên máy
 
 ## Thiết kế
 
-- `gki/y700g5-088/fixes/0120-0167`: 48 bản vá, mỗi bản ghi hash trên `linux-6.12.y`. Danh sách, bản nào phải sửa tay,
+- `gki/y700g5-088/fixes/0120-0171`: 52 bản vá (48 bản có trong danh sách chọn, 4 bản sửa tiếp không có số CVE), mỗi bản ghi hash trên `linux-6.12.y`. Danh sách, bản nào phải sửa tay,
   bản nào phải đi cùng nhau, bản nào đã đọc mà bỏ: `NOTES.md`.
 - `gki/check_fixes.py` có thêm danh sách thứ ba: CVE công bố sau commit của `vulns.git` ghi trong `NOTES.md`, chỉ nhánh ổn
   định đã sửa, thuộc khu vực app chạm tới. Đọc xong thì ghi commit mới vào `NOTES.md`. Trên dữ liệu thật: khoảng 5 đến 15
   mục mỗi bản 6.12.x; nếu có sẵn lúc chọn thì bộ lọc báo 46 trong 47 CVE của đợt này.
+- Danh sách thứ tư của `check_fixes.py`: commit trên nhánh ổn định có dòng `Fixes:` hoặc revert một bản vá trong bộ, kể cả
+  không có CVE. Lần dò đầu (6.12.31 đến 6.12.123) ra 6 commit, lấy 4; 3 trong số đó sửa bản vá đã phát hành từ beta.3.
 
 ## Kiểm chứng
 

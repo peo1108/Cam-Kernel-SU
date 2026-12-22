@@ -27,12 +27,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import cam.caesar.vn.R
 import cam.caesar.vn.getKernelVersion
-import cam.caesar.vn.gki.GkiChoices
 import cam.caesar.vn.gki.GkiLookup
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.GkiStatus
+import cam.caesar.vn.gki.GkiVariant
+import cam.caesar.vn.gki.gkiInstall
 import cam.caesar.vn.gki.gkiInstallChoices
 import cam.caesar.vn.gki.opensOnGki
 import cam.caesar.vn.gki.shown
+import cam.caesar.vn.gki.showsVariants
 import cam.caesar.vn.ui.component.choosekmidialog.ChooseKmiDialog
 import cam.caesar.vn.ui.component.dialog.DownloadDialog
 import cam.caesar.vn.ui.component.dialog.rememberLoadingDialog
@@ -111,17 +114,26 @@ fun InstallScreen() {
         resumeCount++
         onPauseOrDispose {}
     }
-    var gkiLookup by remember { mutableStateOf<GkiLookup?>(null) }
-    val gkiChoices by produceState<GkiChoices?>(initialValue = null, rootAvailable, resumeCount) {
+    var gkiLookups by remember { mutableStateOf(emptyMap<GkiVariant, GkiLookup>()) }
+    val gkiStatus by produceState<GkiStatus?>(initialValue = null, rootAvailable, resumeCount) {
         val status = if (rootAvailable) GkiRepository.status() else null
         // the switch shows at once; the feed answers later
-        value = status?.let { gkiInstallChoices(it, gkiLookup) }
-        if (status != null) value = gkiInstallChoices(status, GkiRepository.lookup().also { gkiLookup = it })
+        value = status
+        if (status != null) gkiLookups = GkiRepository.lookup(status)
+    }
+    // the standard and the fixed kernel: only a choice where the feed or boot has the fixed one
+    var selectedGkiVariant by rememberSaveable { mutableStateOf<GkiVariant?>(null) }
+    val hasGkiVariants = gkiStatus?.let { showsVariants(it, gkiLookups) } == true
+    val gkiVariant = selectedGkiVariant?.takeIf { hasGkiVariants }
+        ?: gkiStatus?.gkiInstall()?.variant
+        ?: GkiVariant.Standard
+    val gkiChoices = remember(gkiStatus, gkiLookups, gkiVariant) {
+        gkiStatus?.let { gkiInstallChoices(it, gkiLookups[gkiVariant]) }
     }
     var selectedGkiSide by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var gkiMethod by rememberSaveable { mutableStateOf<GkiMethod?>(null) }
     val hasGkiSide = gkiChoices?.shown(Build.MODEL) == true
-    val gkiSide = hasGkiSide && (selectedGkiSide ?: (gkiChoices?.opensOnGki() == true))
+    val gkiSide = hasGkiSide && (selectedGkiSide ?: gkiChoices.opensOnGki())
     // stay on the side that opened: installing or uninstalling must not swap the options underneath
     LaunchedEffect(hasGkiSide) {
         if (hasGkiSide && selectedGkiSide == null) selectedGkiSide = gkiSide
@@ -332,6 +344,8 @@ fun InstallScreen() {
         hasGkiSide = hasGkiSide,
         gkiSide = gkiSide,
         gkiMethod = gkiMethod,
+        hasGkiVariants = hasGkiVariants,
+        gkiVariant = gkiVariant,
     )
     val actions = InstallScreenActions(
         onBack = dropUnlessResumed { navigator.pop() },
@@ -390,14 +404,15 @@ fun InstallScreen() {
         },
         onMessage = ::showMessage,
         onSelectSide = { selectedGkiSide = it },
+        onSelectGkiVariant = { selectedGkiVariant = it },
         onSelectGkiDirect = { gkiMethod = GkiMethod.Direct },
         onSelectGkiBootImage = {
             selectGkiBootLauncher.launch(Intent(Intent.ACTION_GET_CONTENT).apply { type = "application/octet-stream" })
         },
         onPatchGki = {
             when (val method = gkiMethod) {
-                is GkiMethod.PatchFile -> navigator.push(Route.Flash(FlashIt.PatchGki(boot = method.uri)))
-                is GkiMethod.PatchDownload -> navigator.push(Route.Flash(FlashIt.PatchGki(url = method.url)))
+                is GkiMethod.PatchFile -> navigator.push(Route.Flash(FlashIt.PatchGki(boot = method.uri, variant = gkiVariant)))
+                is GkiMethod.PatchDownload -> navigator.push(Route.Flash(FlashIt.PatchGki(url = method.url, variant = gkiVariant)))
                 else -> Unit
             }
         },

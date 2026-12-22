@@ -150,7 +150,12 @@ internal fun InstallScreenMiuix(
                         label = "rootType",
                     ) { gkiSide ->
                         if (gkiSide && gki != null) {
-                            GkiOptions(gki = gki, method = uiState.gkiMethod, actions = actions)
+                            Column {
+                                if (uiState.hasGkiVariants) {
+                                    GkiVariantCard(selected = uiState.gkiVariant, onSelect = actions.onSelectGkiVariant)
+                                }
+                                GkiOptions(gki = gki, method = uiState.gkiMethod, actions = actions)
+                            }
                         } else {
                             LkmOptions(uiState = uiState, actions = actions)
                         }

@@ -14,7 +14,22 @@ import java.security.MessageDigest
  * ROM's when only the ROM differs: camd then checks that the boot partition holds the stock kernel
  * the build started from, byte for byte.
  * camd gki install-kernel does the rest (docs/superpowers/specs/2026-12-17-gki-manager-install-design.md).
+ *
+ * A release may carry a second kernel for a target, the same one with Google's later fixes:
+ * gkifix-<target>-<version>.* (docs/superpowers/specs/2026-12-22-gki-two-variants-design.md).
  */
+
+/**
+ * Which of a release's two kernels. [wire]: "variant" in camd's JSON. [prefix]: of the file names;
+ * older Managers only look for "gki-", so they never see the fixed one.
+ */
+enum class GkiVariant(val wire: String, val prefix: String) {
+    /** the ROM's kernel with Cam, nothing else changed */
+    Standard("standard", "gki"),
+
+    /** with Google's later fixes */
+    Fixed("fixed", "gkifix"),
+}
 
 /** One target's kernel in one release, from the release feed (UpdateInfo.kt's layout). */
 data class GkiBuild(
@@ -29,6 +44,7 @@ data class GkiBuild(
     val infoUrl: String,
     /** from a beta release */
     val prerelease: Boolean = false,
+    val variant: GkiVariant = GkiVariant.Standard,
 )
 
 /** gki-<target>-<version>.json */
@@ -43,6 +59,8 @@ data class GkiKernelInfo(
     val stockBootSha256: String,
     /** the kernel in it, which other ROMs may share; null: from a release that did not say */
     val stockKernelSha256: String? = null,
+    /** still on trial, whatever the release is: only for those who take beta updates */
+    val beta: Boolean = false,
 )
 
 /** ro.product.model of the devices in gki/targets.json: the Install page has a GKI side on these. */
@@ -56,7 +74,7 @@ data class GkiDevice(val model: String, val displayId: String, val release: Stri
 
 private val ROM_VERSION = Regex("""\d+(\.\d+){3}""")
 private const val TAG_PREFIX = "cam-v"
-private val IMAGE_NAME = Regex("""^gki-(.+)-(\d+)\.Image\.xz$""")
+private val IMAGE_NAME = Regex("""^(gki|gkifix)-(.+)-(\d+)\.Image\.xz$""")
 
 /** Every target's kernel in published cam-v* releases; pre-releases only with [includePrereleases]. */
 fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiBuild> = runCatching {
@@ -71,8 +89,8 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
         val byName = (0 until assets.length()).map { assets.getJSONObject(it) }.associateBy { it.optString("name") }
         for ((name, asset) in byName) {
             val m = IMAGE_NAME.find(name) ?: continue
-            val (target, version) = m.destructured
-            val infoName = "gki-$target-$version.json"
+            val (prefix, target, version) = m.destructured
+            val infoName = "$prefix-$target-$version.json"
             val info = byName[infoName] ?: continue
             out += GkiBuild(
                 target = target,
@@ -85,10 +103,11 @@ fun parseGkiBuilds(json: String, includePrereleases: Boolean = false): List<GkiB
                 infoName = infoName,
                 infoUrl = info.getString("browser_download_url"),
                 prerelease = release.optBoolean("prerelease"),
+                variant = GkiVariant.entries.first { it.prefix == prefix },
             )
         }
     }
-    out.distinctBy { it.target to it.camVersion }
+    out.distinctBy { Triple(it.variant, it.target, it.camVersion) }
 }.getOrDefault(emptyList())
 
 /**
@@ -111,6 +130,7 @@ fun parseGkiKernelInfo(json: String): GkiKernelInfo? = runCatching {
         sourceId = o.getString("source_id"),
         stockBootSha256 = o.getString("stock_boot_sha256"),
         stockKernelSha256 = o.optString("stock_kernel_sha256").takeIf { it.isNotEmpty() },
+        beta = o.optBoolean("beta"),
     )
 }.getOrNull()
 
@@ -158,11 +178,14 @@ enum class GkiProblem {
     /** no release this account may install has a GKI kernel (a new one opens to members later) */
     NoneOpen,
 
-    /** only beta releases have one, and beta updates are off */
+    /** only beta releases have one, or it is on trial itself, and beta updates are off */
     BetaOnly,
 
     /** only kernels newer than this Manager */
     UpdateApp,
+
+    /** the releases only have the standard kernel */
+    NoFixed,
 
     /** none for this device, ROM and stock kernel */
     NotForRom,
@@ -181,27 +204,35 @@ data class GkiLookup(
 
 /**
  * Finds the kernel for which [fits] is true, else one for which [sharesKernel] is (made for
- * another ROM): the one of [managerVersion], else the newest older one. [builds] includes pre-releases; they count only with [includePrereleases], but a kernel
- * that only they have is reported as [GkiProblem.BetaOnly]. [infoOf] reads a build's .json.
+ * another ROM): the one of [managerVersion], else the newest older one. Only kernels of [variant]
+ * are looked at. [builds] includes pre-releases; they count only with [includePrereleases], and
+ * kernels marked beta only with [allowBetaKernel]; one held back by either is reported as
+ * [GkiProblem.BetaOnly]. [infoOf] reads a build's .json.
  */
 fun lookupGki(
     builds: List<GkiBuild>,
     managerVersion: Long,
     includePrereleases: Boolean,
+    variant: GkiVariant = GkiVariant.Standard,
+    allowBetaKernel: Boolean = includePrereleases,
     infoOf: (GkiBuild) -> GkiKernelInfo?,
     sharesKernel: (GkiKernelInfo) -> Boolean = { false },
     fits: (GkiKernelInfo) -> Boolean,
 ): GkiLookup {
     if (builds.isEmpty()) return GkiLookup(null, GkiProblem.NoneOpen)
+    val ofVariant = builds.filter { it.variant == variant }
+    if (ofVariant.isEmpty()) {
+        return GkiLookup(null, if (variant == GkiVariant.Fixed) GkiProblem.NoFixed else GkiProblem.NoneOpen)
+    }
     val infos = mutableMapOf<GkiBuild, GkiKernelInfo?>()
-    fun find(list: List<GkiBuild>, upTo: Long): GkiOffer? {
+    fun find(list: List<GkiBuild>, upTo: Long, beta: Boolean = allowBetaKernel): GkiOffer? {
         val offers = pickPerTarget(list, upTo).mapNotNull { build ->
             infos.getOrPut(build) { infoOf(build) }?.let { GkiOffer(build, it) }
-        }
+        }.filter { beta || !it.info.beta }
         return offers.firstOrNull { fits(it.info) } ?: offers.firstOrNull { sharesKernel(it.info) }
     }
 
-    val allowed = builds.filter { includePrereleases || !it.prerelease }
+    val allowed = ofVariant.filter { includePrereleases || !it.prerelease }
     val offer = find(allowed, managerVersion)
     if (offer != null) {
         val newest = allowed.filter { it.target == offer.build.target }.maxOf { it.camVersion }
@@ -210,7 +241,7 @@ fun lookupGki(
     find(allowed, Long.MAX_VALUE)?.let {
         return GkiLookup(null, GkiProblem.UpdateApp, it.build.camVersion)
     }
-    if (!includePrereleases && find(builds, Long.MAX_VALUE) != null) {
+    if (find(ofVariant, Long.MAX_VALUE, beta = true) != null) {
         return GkiLookup(null, GkiProblem.BetaOnly)
     }
     // what could not be read may be the one that fits

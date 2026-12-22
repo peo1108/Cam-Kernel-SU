@@ -121,7 +121,7 @@ class HomeViewModel(
             val status = GkiRepository.status()
             _uiState.update { it.copy(gki = gkiChoices(status, it.gki?.offer)) }
             if (status != null && state.checkUpdateEnabled) {
-                val offer = GkiRepository.findOffer()
+                val offer = GkiRepository.findOffer(status)
                 _uiState.update { it.copy(gki = gkiChoices(status, offer)) }
             }
         }

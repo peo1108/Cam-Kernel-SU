@@ -12,6 +12,7 @@ fun GkiProblem.messageRes(): Int = when (this) {
     GkiProblem.NoneOpen -> R.string.gki_problem_none_open
     GkiProblem.BetaOnly -> R.string.gki_problem_beta_only
     GkiProblem.UpdateApp -> R.string.gki_problem_update_app
+    GkiProblem.NoFixed -> R.string.gki_problem_no_fixed
     GkiProblem.NotForRom -> R.string.gki_problem_rom
     GkiProblem.NoStockBoot -> R.string.gki_problem_no_stock
 }

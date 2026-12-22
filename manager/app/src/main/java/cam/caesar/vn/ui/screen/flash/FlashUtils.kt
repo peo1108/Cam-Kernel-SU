@@ -35,6 +35,7 @@ import cam.caesar.vn.ui.util.LkmSelection
 import cam.caesar.vn.ui.util.downloadBoot
 import cam.caesar.vn.ui.util.flashModule
 import cam.caesar.vn.ui.util.installBoot
+import cam.caesar.vn.gki.GkiVariant
 import cam.caesar.vn.ui.util.installGki
 import cam.caesar.vn.ui.util.patchGki
 import cam.caesar.vn.ui.util.uninstallGki
@@ -118,7 +119,7 @@ sealed class FlashIt : Parcelable {
 
     /** A stock boot image with the GKI kernel put in, saved to Download: the [boot] file, or the ROM's at [url]. */
     @Parcelize
-    data class PatchGki(val boot: Uri? = null, val url: String? = null) : FlashIt()
+    data class PatchGki(val boot: Uri? = null, val url: String? = null, val variant: GkiVariant = GkiVariant.Standard) : FlashIt()
 
     /** The stock boot back: Cam loads as the LKM again. */
     @Parcelize
@@ -192,7 +193,7 @@ fun flashIt(
         FlashIt.FlashRestore -> restoreBoot(onStdout, onStderr)
         FlashIt.FlashUninstall -> uninstallPermanently(onStdout, onStderr)
         is FlashIt.InstallGki -> installGki(flashIt.imageUrl, flashIt.imageSha256, flashIt.infoUrl, onStdout, onStderr)
-        is FlashIt.PatchGki -> patchGki(flashIt.boot, flashIt.url, onStdout, onStderr)
+        is FlashIt.PatchGki -> patchGki(flashIt.boot, flashIt.url, flashIt.variant, onStdout, onStderr)
         FlashIt.UninstallGki -> uninstallGki(onStdout, onStderr)
         FlashIt.RemoveGkiLkm -> removeGkiLkm(onStdout, onStderr)
     }

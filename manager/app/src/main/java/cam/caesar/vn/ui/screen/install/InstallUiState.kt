@@ -2,6 +2,7 @@ package cam.caesar.vn.ui.screen.install
 
 import androidx.compose.runtime.Immutable
 import cam.caesar.vn.gki.GkiChoices
+import cam.caesar.vn.gki.GkiVariant
 import cam.caesar.vn.ui.util.LkmSelection
 
 @Immutable
@@ -33,6 +34,10 @@ internal data class InstallUiState(
     /** the GKI side is open */
     val gkiSide: Boolean = false,
     val gkiMethod: GkiMethod? = null,
+    /** there is a fixed kernel beside the standard one: show the choice */
+    val hasGkiVariants: Boolean = false,
+    /** the kernel every method of the GKI side takes */
+    val gkiVariant: GkiVariant = GkiVariant.Standard,
 )
 
 @Immutable
@@ -52,6 +57,7 @@ internal data class InstallScreenActions(
     val onSelectBlockModules: (Boolean) -> Unit,
     val onBlockModulesChange: (String) -> Unit,
     val onSelectSide: (gki: Boolean) -> Unit = {},
+    val onSelectGkiVariant: (GkiVariant) -> Unit = {},
     val onSelectGkiDirect: () -> Unit = {},
     val onSelectGkiBootImage: () -> Unit = {},
     val onInstallGki: () -> Unit = {},

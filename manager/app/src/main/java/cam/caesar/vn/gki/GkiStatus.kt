@@ -8,7 +8,12 @@ import org.json.JSONObject
  */
 
 /** gki_installed.json: the Cam GKI kernel last written to boot. */
-data class GkiInstalled(val target: String, val camVersion: Long, val sourceId: String)
+data class GkiInstalled(
+    val target: String,
+    val camVersion: Long,
+    val sourceId: String,
+    val variant: GkiVariant = GkiVariant.Standard,
+)
 
 /** gki_check.json: how the first boot after the flash went. */
 data class GkiCheck(val target: String, val ok: Boolean, val problems: List<String>)
@@ -38,12 +43,18 @@ data class GkiStatus(
     val blockModules: String = "",
     /** camd can rebuild this ROM's stock init_boot, which removing the LKM takes */
     val initBootKnown: Boolean = true,
+    /** of the running kernel */
+    val variant: GkiVariant = GkiVariant.Standard,
 )
+
+/** A camd from before there were two says nothing: the standard one. */
+private fun JSONObject.gkiVariant(): GkiVariant =
+    GkiVariant.entries.firstOrNull { it.wire == optString("variant") } ?: GkiVariant.Standard
 
 fun parseGkiStatus(json: String): GkiStatus? = runCatching {
     val o = JSONObject(json)
     val installed = o.optJSONObject("installed")?.let {
-        GkiInstalled(it.getString("target"), it.getLong("cam_version"), it.getString("source_id"))
+        GkiInstalled(it.getString("target"), it.getLong("cam_version"), it.getString("source_id"), it.gkiVariant())
     }
     val check = o.optJSONObject("check")?.let { c ->
         val problems = c.optJSONArray("problems")
@@ -70,6 +81,7 @@ fun parseGkiStatus(json: String): GkiStatus? = runCatching {
         blockModules = o.optString("block_modules"),
         // a camd that does not say only installs on ROMs it knows
         initBootKnown = o.optBoolean("init_boot_known", true),
+        variant = o.gkiVariant(),
     )
 }.getOrNull()
 
@@ -89,7 +101,12 @@ enum class RootNote {
 }
 
 /** One root type on the device. [version] null: installed, version not known. */
-data class RootInstall(val installed: Boolean, val version: Long? = null, val note: RootNote? = null)
+data class RootInstall(
+    val installed: Boolean,
+    val version: Long? = null,
+    val note: RootNote? = null,
+    val variant: GkiVariant = GkiVariant.Standard,
+)
 
 /** GKI uninstalled in this boot: it still runs, boot is stock already. */
 private val GkiStatus.gkiRemoved get() = !lkm && !pending && bootIsStock == true
@@ -107,18 +124,28 @@ fun GkiStatus.lkmInstall(): RootInstall? = when {
 }
 
 fun GkiStatus.gkiInstall(): RootInstall = when {
-    pending -> RootInstall(true, installed?.camVersion, RootNote.RebootPending)
-    gkiRemoved -> RootInstall(true, version, RootNote.Removed)
-    !lkm -> RootInstall(true, version)
-    gkiDidNotBoot -> RootInstall(true, installed?.camVersion, RootNote.DidNotBoot)
+    pending -> written(RootNote.RebootPending)
+    gkiRemoved -> RootInstall(true, version, RootNote.Removed, variant)
+    !lkm -> RootInstall(true, version, variant = variant)
+    gkiDidNotBoot -> written(RootNote.DidNotBoot)
     else -> RootInstall(false)
 }
+
+private fun GkiStatus.written(note: RootNote) =
+    RootInstall(true, installed?.camVersion, note, installed?.variant ?: GkiVariant.Standard)
+
+/** The choice of a variant: this device has a fixed kernel to install, or one is installed. */
+fun showsVariants(status: GkiStatus, lookups: Map<GkiVariant, GkiLookup>): Boolean =
+    lookups[GkiVariant.Fixed]?.offer != null || status.gkiInstall().variant == GkiVariant.Fixed
 
 /** A kernel from the feed that fits this device, with what its .json says. */
 data class GkiOffer(val build: GkiBuild, val info: GkiKernelInfo)
 
-/** What writing the offered kernel to the running slot means; going by the version number. */
-enum class GkiAction { Install, Update, Reinstall, Downgrade }
+/**
+ * What writing the offered kernel to the running slot means; going by the version number, but
+ * [Switch] when it is the other variant, whatever its version.
+ */
+enum class GkiAction { Install, Update, Reinstall, Downgrade, Switch }
 
 /** What the Install page and Home can offer. */
 data class GkiChoices(
@@ -127,7 +154,7 @@ data class GkiChoices(
     val offer: GkiOffer?,
     /** LKM now: write the offered kernel over the stock boot */
     val canInstall: Boolean,
-    /** Cam's GKI now, and the offered kernel has other Cam sources: worth a card on Home */
+    /** Cam's GKI now, and the offered kernel is the same variant with other sources: worth a card on Home */
     val canUpdate: Boolean,
     /** the stock boot copy is there to go back to the LKM */
     val canUninstall: Boolean,
@@ -137,6 +164,7 @@ data class GkiChoices(
     val checkFailed: GkiCheck?,
     /** version of the running Cam kernel side */
     val runningVersion: Long = 0,
+    val runningVariant: GkiVariant = GkiVariant.Standard,
     /** what the offered kernel would do; null: nothing to write, see [problem] */
     val directAction: GkiAction? = null,
     val problem: GkiProblem? = null,
@@ -171,6 +199,7 @@ fun gkiInstallChoices(status: GkiStatus, lookup: GkiLookup?): GkiChoices {
         directAction = when {
             status.pending || offer == null || !hasStock -> null
             status.lkm -> GkiAction.Install
+            offer.build.variant != status.variant -> GkiAction.Switch
             offer.info.camVersion > status.version -> GkiAction.Update
             offer.info.camVersion == status.version -> GkiAction.Reinstall
             else -> GkiAction.Downgrade
@@ -189,12 +218,14 @@ fun gkiChoices(status: GkiStatus?, offer: GkiOffer?): GkiChoices {
         runningGki = runningGki,
         offer = offer,
         canInstall = status.lkm && !status.pending && offer != null,
-        canUpdate = ownGki && !status.pending && offer != null && offer.info.sourceId != status.sourceId,
+        canUpdate = ownGki && !status.pending && offer != null &&
+            offer.build.variant == status.variant && offer.info.sourceId != status.sourceId,
         // the copy is only ever taken from a stock boot, so it is always safe to write back
         canUninstall = status.stockBackup && (runningGki || status.pending || status.gkiDidNotBoot),
         rebootPending = status.pending,
         checkFailed = status.check?.takeIf { !it.ok },
         runningVersion = status.version,
+        runningVariant = status.variant,
         canRemoveLkm = ownGki && status.stable && !status.pending && status.initBootLkm == true && status.initBootKnown,
         lkmRemoved = runningGki && status.initBootLkm == false,
         blockModules = status.blockModules,

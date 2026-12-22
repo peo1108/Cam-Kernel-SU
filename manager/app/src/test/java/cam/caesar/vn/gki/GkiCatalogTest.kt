@@ -22,6 +22,11 @@ class GkiCatalogTest {
         asset("gki-$target-$version.json"),
     )
 
+    private fun fixed(target: String, version: Long) = arrayOf(
+        asset("gkifix-$target-$version.Image.xz", digest = "sha256:CD34"),
+        asset("gkifix-$target-$version.json"),
+    )
+
     private fun release(tag: String, vararg assets: JSONObject, prerelease: Boolean = false, draft: Boolean = false) =
         JSONObject().apply {
             put("tag_name", tag)
@@ -50,6 +55,25 @@ class GkiCatalogTest {
         assertEquals("gki-y700g5-088-33390.Image.xz", b.imageName)
         assertEquals("ab12", b.imageSha256)
         assertEquals("https://caesarvn.xyz/dl/x/gki-y700g5-088-33390.json", b.infoUrl)
+    }
+
+    @Test
+    fun bothVariantsOfARelease() {
+        val builds = parseGkiBuilds(list(release("cam-v1.2.8", *gki("y700g5-088", 33430), *fixed("y700g5-088", 33430))))
+        assertEquals(2, builds.size)
+        val b = builds.single { it.variant == GkiVariant.Fixed }
+        assertEquals("y700g5-088", b.target)
+        assertEquals("gkifix-y700g5-088-33430.json", b.infoName)
+        assertEquals("cd34", b.imageSha256)
+        assertEquals("gki-y700g5-088-33430.Image.xz", builds.single { it.variant == GkiVariant.Standard }.imageName)
+    }
+
+    @Test
+    fun oldNamePatternDoesNotSeeFixedFiles() {
+        // Managers up to 1.2.7 look for this; a fixed kernel must not reach them as a plain one
+        val old = Regex("""^gki-(.+)-(\d+)\.Image\.xz$""")
+        assertNull(old.find("gkifix-y700g5-088-33430.Image.xz"))
+        for (v in GkiVariant.entries) assertEquals(v == GkiVariant.Standard, "${v.prefix}-".startsWith("gki-"))
     }
 
     @Test
@@ -109,6 +133,7 @@ class GkiCatalogTest {
         val shared = json.replace("\"cam_version\"", "\"stock_kernel_sha256\": \"c77d\", \"cam_version\"")
         assertEquals("c77d", parseGkiKernelInfo(shared)?.stockKernelSha256)
         assertNull(parseGkiKernelInfo("""{"target": "y700g5-088"}"""))
+        assertTrue(parseGkiKernelInfo(json.replace("\"cam_version\"", "\"beta\": true, \"cam_version\""))!!.beta)
     }
 
     @Test
@@ -177,6 +202,47 @@ class GkiCatalogTest {
     fun unreadableInfoIsNotBlamedOnTheRom() {
         val r = lookupGki(listOf(build(33400)), 33400, false, infoOf = { null }, fits = { true })
         assertEquals(GkiProblem.FeedFailed, r.problem)
+    }
+
+    private fun variantLookup(
+        vararg builds: GkiBuild,
+        variant: GkiVariant = GkiVariant.Fixed,
+        betaUpdates: Boolean = false,
+        allowBeta: Boolean = betaUpdates,
+        betaKernel: Boolean = true,
+    ) = lookupGki(
+        builds.toList(), 33430, betaUpdates, variant, allowBeta,
+        infoOf = { info.copy(camVersion = it.camVersion, beta = betaKernel && it.variant == GkiVariant.Fixed) },
+        fits = { it.matches(device) },
+    )
+
+    private fun fixedBuild(version: Long, beta: Boolean = false) = build(version, beta).copy(variant = GkiVariant.Fixed)
+
+    @Test
+    fun lookupStaysInItsVariant() {
+        val none = variantLookup(build(33430))
+        assertNull(none.offer)
+        assertEquals(GkiProblem.NoFixed, none.problem)
+        val both = arrayOf(fixedBuild(33430), build(33427))
+        assertEquals(33427L, variantLookup(*both, variant = GkiVariant.Standard).offer?.info?.camVersion)
+        assertEquals(GkiVariant.Fixed, variantLookup(*both, allowBeta = true).offer?.build?.variant)
+        // a newer kernel of the other variant is no reason to update the app
+        assertNull(variantLookup(fixedBuild(33433), build(33430), variant = GkiVariant.Standard).newerVersion)
+        assertEquals(GkiProblem.NoneOpen, variantLookup().problem)
+    }
+
+    @Test
+    fun betaFixedNeedsBetaUpdates() {
+        val hidden = variantLookup(fixedBuild(33430))
+        assertNull(hidden.offer)
+        assertEquals(GkiProblem.BetaOnly, hidden.problem)
+        // beta updates on, or it runs already
+        assertEquals(33430L, variantLookup(fixedBuild(33430), betaUpdates = true).offer?.info?.camVersion)
+        assertEquals(33430L, variantLookup(fixedBuild(33430), allowBeta = true).offer?.info?.camVersion)
+        // open to everybody
+        assertEquals(33430L, variantLookup(fixedBuild(33430), betaKernel = false).offer?.info?.camVersion)
+        // a beta release stays one, whatever runs
+        assertEquals(GkiProblem.BetaOnly, variantLookup(fixedBuild(33430, beta = true), allowBeta = true).problem)
     }
 
     /** ZUXOS 2.0.12.043: not in targets.json, with the stock kernel of 088 (report RN7P6QU). */

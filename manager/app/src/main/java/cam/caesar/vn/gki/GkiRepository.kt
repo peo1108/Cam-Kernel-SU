@@ -35,36 +35,62 @@ object GkiRepository {
         runCatching { parseGkiStatus(camdStdout("gki status")) }.getOrNull()
     }
 
-    /** This device's kernel of this Manager's version (else the newest older one), or why not. */
-    suspend fun lookup(): GkiLookup = withContext(Dispatchers.IO) {
+    /** This device's kernel of each variant, of this Manager's version (else the newest older one), or why not. */
+    suspend fun lookup(status: GkiStatus): Map<GkiVariant, GkiLookup> = lookup(status, GkiVariant.entries)
+
+    /** An update for the variant that runs. */
+    suspend fun findOffer(status: GkiStatus): GkiOffer? =
+        lookup(status, listOf(status.variant)).getValue(status.variant).offer
+
+    private suspend fun lookup(status: GkiStatus, variants: List<GkiVariant>) = withContext(Dispatchers.IO) {
         val device = device()
-        lookup(sharesKernel = { it.sharesKernelWith(device) }) { it.matches(device) }
+        lookup(
+            variants,
+            // who runs the fixed kernel keeps getting it, beta updates or not
+            betaKernels = status.gkiInstall().variant == GkiVariant.Fixed,
+            sharesKernel = { it.sharesKernelWith(device) },
+        ) { it.matches(device) }
     }
 
-    suspend fun findOffer(): GkiOffer? = lookup().offer
-
     /** The kernel for a stock boot image, by its sha256 or that of the kernel in it, whatever this device is. Blocking. */
-    fun findForBoot(sha256: String, kernelSha256: String?): GkiLookup =
-        lookup(sharesKernel = { kernelSha256 != null && it.stockKernelSha256.equals(kernelSha256, ignoreCase = true) }) {
+    fun findForBoot(sha256: String, kernelSha256: String?, variant: GkiVariant): GkiLookup =
+        lookup(
+            listOf(variant),
+            // the page only lets those choose the fixed kernel who may have it
+            betaKernels = variant == GkiVariant.Fixed,
+            sharesKernel = { kernelSha256 != null && it.stockKernelSha256.equals(kernelSha256, ignoreCase = true) },
+        ) {
             it.stockBootSha256.equals(sha256, ignoreCase = true)
-        }
+        }.getValue(variant)
 
-    private fun lookup(sharesKernel: (GkiKernelInfo) -> Boolean, fits: (GkiKernelInfo) -> Boolean): GkiLookup {
-        if (!Account.isLinked()) return GkiLookup(null, GkiProblem.NotLinked)
-        if (!isNetworkAvailable(camApp)) return GkiLookup(null, GkiProblem.Offline)
+    private fun lookup(
+        variants: List<GkiVariant>,
+        betaKernels: Boolean,
+        sharesKernel: (GkiKernelInfo) -> Boolean,
+        fits: (GkiKernelInfo) -> Boolean,
+    ): Map<GkiVariant, GkiLookup> {
+        fun all(problem: GkiProblem) = variants.associateWith { GkiLookup(null, problem) }
+        if (!Account.isLinked()) return all(GkiProblem.NotLinked)
+        if (!isNetworkAvailable(camApp)) return all(GkiProblem.Offline)
         return runCatching {
             val feed = get(OTA_URL, noCache = true) ?: throw IOException("no release feed")
-            lookupGki(
-                parseGkiBuilds(feed, includePrereleases = true),
-                BuildConfig.VERSION_CODE.toLong(),
-                SettingsRepositoryImpl().betaUpdates,
-                infoOf = { get(it.infoUrl)?.let(::parseGkiKernelInfo) },
-                sharesKernel = sharesKernel,
-                fits = fits,
-            )
+            val builds = parseGkiBuilds(feed, includePrereleases = true)
+            val betaUpdates = SettingsRepositoryImpl().betaUpdates
+            variants.associateWith { variant ->
+                lookupGki(
+                    builds,
+                    BuildConfig.VERSION_CODE.toLong(),
+                    betaUpdates,
+                    variant,
+                    allowBetaKernel = betaUpdates || betaKernels,
+                    infoOf = { get(it.infoUrl)?.let(::parseGkiKernelInfo) },
+                    sharesKernel = sharesKernel,
+                    fits = fits,
+                )
+            }
         }.getOrElse {
             Log.w(TAG, "find GKI kernel failed", it)
-            GkiLookup(null, GkiProblem.FeedFailed)
+            all(GkiProblem.FeedFailed)
         }
     }
 

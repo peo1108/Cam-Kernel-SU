@@ -30,6 +30,7 @@ import cam.caesar.vn.camApp
 import cam.caesar.vn.files.shellQuote
 import cam.caesar.vn.gki.GkiProblem
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.GkiVariant
 import cam.caesar.vn.gki.bootKernelSha256
 import cam.caesar.vn.gki.messageRes
 import cam.caesar.vn.ui.screen.install.SeedApp
@@ -352,11 +353,12 @@ private fun withGkiKernel(
 /**
  * Puts the GKI kernel into a stock boot image and saves the result to Download (`camd gki patch`);
  * no partition is written. The image is the [boot] file, or the boot partition of the ROM at
- * [url]. Its sha256 picks the kernel, so it may be another supported ROM's.
+ * [url]. Its sha256 picks the kernel of that [variant], so it may be another supported ROM's.
  */
 fun patchGki(
     boot: Uri?,
     url: String?,
+    variant: GkiVariant,
     onStdout: (String) -> Unit,
     onStderr: (String) -> Unit,
 ): FlashResult {
@@ -376,13 +378,16 @@ fun patchGki(
         }
         val sha256 = sha256Of(bootFile)
         onStdout("- boot sha256: $sha256")
-        val lookup = GkiRepository.findForBoot(sha256, bootKernelSha256(bootFile))
+        val lookup = GkiRepository.findForBoot(sha256, bootKernelSha256(bootFile), variant)
         val offer = lookup.offer ?: return FlashResult(
             -1,
             camApp.getString(
                 // no kernel goes into this image: patched already, or a ROM Cam has no kernel for
-                if (lookup.problem == GkiProblem.NotForRom) R.string.gki_patch_not_stock
-                else lookup.problem!!.messageRes()
+                when {
+                    lookup.problem != GkiProblem.NotForRom -> lookup.problem!!.messageRes()
+                    variant == GkiVariant.Fixed -> R.string.gki_patch_no_fixed
+                    else -> R.string.gki_patch_not_stock
+                }
             ),
             false,
         )

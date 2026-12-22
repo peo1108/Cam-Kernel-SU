@@ -57,6 +57,64 @@ class GkiStatusTest {
     }
 
     @Test
+    fun oldStatusIsStandard() {
+        val s = parseGkiStatus(gkiStatus())!!
+        assertEquals(GkiVariant.Standard, s.variant)
+        assertEquals(GkiVariant.Standard, s.installed?.variant)
+        assertEquals(GkiVariant.Standard, parseGkiStatus(lkmStatus)!!.variant)
+    }
+
+    private val fixedStatus = gkiStatus(sourceId = "bbbb+a1b2c3")
+        .replace("\"lkm\": false,", "\"lkm\": false, \"variant\": \"fixed\",")
+        .replace("\"source_id\": \"bbbb\"}", "\"source_id\": \"bbbb+a1b2c3\", \"variant\": \"fixed\"}")
+
+    private fun GkiLookup.fixed() = copy(offer = offer?.copy(build = offer.build.copy(variant = GkiVariant.Fixed)))
+
+    @Test
+    fun parsesTheVariant() {
+        val s = parseGkiStatus(fixedStatus)!!
+        assertEquals(GkiVariant.Fixed, s.variant)
+        assertEquals(GkiVariant.Fixed, s.installed?.variant)
+        assertEquals(RootInstall(true, 33391, variant = GkiVariant.Fixed), s.gkiInstall())
+        // written over a plain GKI, not booted yet: the row is about the one that was written
+        val pending = s.copy(variant = GkiVariant.Standard, pending = true)
+        assertEquals(RootInstall(true, 33391, RootNote.RebootPending, GkiVariant.Fixed), pending.gkiInstall())
+    }
+
+    @Test
+    fun homeOffersOnlyTheRunningVariant() {
+        val s = parseGkiStatus(fixedStatus)!!
+        assertFalse(gkiChoices(s, offer("cccc")).canUpdate)
+        assertTrue(gkiChoices(s, lookup(33400, "cccc+a1b2c3").fixed().offer).canUpdate)
+        assertFalse(gkiChoices(parseGkiStatus(gkiStatus()), lookup(33400, "cccc+a1b2c3").fixed().offer).canUpdate)
+    }
+
+    @Test
+    fun otherVariantIsASwitch() {
+        val fixed = parseGkiStatus(fixedStatus)!!
+        val plain = parseGkiStatus(gkiStatus())!!
+        for (version in listOf(33380L, 33391L, 33400L)) {
+            assertEquals(GkiAction.Switch, gkiInstallChoices(fixed, lookup(version)).directAction)
+            assertEquals(GkiAction.Switch, gkiInstallChoices(plain, lookup(version).fixed()).directAction)
+        }
+        assertEquals(GkiAction.Update, gkiInstallChoices(fixed, lookup(33400).fixed()).directAction)
+        assertEquals(GkiAction.Install, gkiInstallChoices(parseGkiStatus(lkmStatus)!!, lookup(33400).fixed()).directAction)
+    }
+
+    @Test
+    fun variantsShownWhenOfferedOrRunning() {
+        val plain = parseGkiStatus(gkiStatus())!!
+        val none = mapOf(GkiVariant.Standard to lookup(33391), GkiVariant.Fixed to GkiLookup(null, GkiProblem.NoFixed))
+        assertFalse(showsVariants(plain, emptyMap()))
+        assertFalse(showsVariants(plain, none))
+        assertTrue(showsVariants(plain, none + (GkiVariant.Fixed to lookup(33391).fixed())))
+        // the way back to the plain one stays, whatever the feed says
+        assertTrue(showsVariants(parseGkiStatus(fixedStatus)!!, none))
+        assertTrue(showsVariants(parseGkiStatus(fixedStatus)!!.copy(variant = GkiVariant.Standard, pending = true), none))
+        assertTrue(showsVariants(parseGkiStatus(lkmStatus)!!, mapOf(GkiVariant.Fixed to lookup(33391).fixed())))
+    }
+
+    @Test
     fun parsesCheck() {
         val s = parseGkiStatus(
             gkiStatus(check = """{"target": "y700g5-088", "ok": false, "problems": ["Cam runs as an LKM"]}"""),

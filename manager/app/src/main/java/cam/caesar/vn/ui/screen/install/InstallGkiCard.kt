@@ -18,6 +18,7 @@ import cam.caesar.vn.gki.GkiAction
 import cam.caesar.vn.gki.GkiChoices
 import cam.caesar.vn.gki.GkiProblem
 import cam.caesar.vn.gki.GkiRepository
+import cam.caesar.vn.gki.GkiVariant
 import cam.caesar.vn.gki.RootInstall
 import cam.caesar.vn.gki.RootNote
 import cam.caesar.vn.gki.messageRes
@@ -66,7 +67,10 @@ internal fun RootTypeCard(gki: GkiChoices, gkiSide: Boolean, onSelectSide: (Bool
             RootInstallRow("GKI", gki.gkiInstall)
             RootRow(
                 label = stringResource(R.string.root_active),
-                value = "${if (gki.runningGki) "GKI" else "LKM"} ${gki.runningVersion}",
+                value = listOfNotNull(
+                    "${if (gki.runningGki) "GKI" else "LKM"} ${gki.runningVersion}",
+                    fixedLabel(gki.runningVariant).takeIf { gki.runningGki },
+                ).joinToString(" · "),
                 color = MiuixTheme.colorScheme.onSurface,
                 weight = FontWeight.Medium,
             )
@@ -80,6 +84,55 @@ internal fun RootTypeCard(gki: GkiChoices, gkiSide: Boolean, onSelectSide: (Bool
     }
 }
 
+/** The standard kernel or the one with Google's later fixes: every method below takes this one. */
+@Composable
+internal fun GkiVariantCard(selected: GkiVariant, onSelect: (GkiVariant) -> Unit) {
+    GlassCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.gki_variant),
+                fontSize = MiuixTheme.textStyles.headline1.fontSize,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(
+                    when (selected) {
+                        GkiVariant.Standard -> R.string.gki_variant_standard_summary
+                        GkiVariant.Fixed -> R.string.gki_variant_fixed_summary
+                    }
+                ),
+                fontSize = MiuixTheme.textStyles.body2.fontSize,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        }
+        GlassSegmentedControl(
+            tabs = GkiVariant.entries.map { stringResource(it.nameRes()) },
+            selectedIndex = selected.ordinal,
+            onSelect = { onSelect(GkiVariant.entries[it]) },
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        )
+    }
+}
+
+@StringRes
+private fun GkiVariant.nameRes(): Int = when (this) {
+    GkiVariant.Standard -> R.string.gki_variant_standard
+    GkiVariant.Fixed -> R.string.gki_variant_fixed
+}
+
+/** Only the fixed kernel is named beside a version; the standard one is what a GKI always was. */
+@Composable
+private fun fixedLabel(variant: GkiVariant): String? =
+    if (variant == GkiVariant.Fixed) stringResource(variant.nameRes()) else null
+
 /** "GKI   33400 · runs after a reboot", or that it is not installed. */
 @Composable
 private fun RootInstallRow(label: String, install: RootInstall?) {
@@ -88,6 +141,7 @@ private fun RootInstallRow(label: String, install: RootInstall?) {
         !install.installed -> stringResource(R.string.root_not_installed)
         else -> listOfNotNull(
             install.version?.toString() ?: stringResource(R.string.root_installed),
+            fixedLabel(install.variant),
             install.note?.let { stringResource(it.textRes()) },
         ).joinToString(" · ")
     }
@@ -211,6 +265,11 @@ private fun directSummary(gki: GkiChoices): String {
         GkiAction.Update -> stringResource(R.string.gki_direct_update, gki.runningVersion, version)
         GkiAction.Reinstall -> stringResource(R.string.gki_direct_reinstall, version)
         GkiAction.Downgrade -> stringResource(R.string.gki_direct_downgrade, gki.runningVersion, version)
+        GkiAction.Switch -> stringResource(
+            R.string.gki_direct_switch,
+            stringResource((gki.offer?.build?.variant ?: GkiVariant.Standard).nameRes()),
+            version,
+        )
         null -> return when {
             gki.rebootPending -> stringResource(R.string.gki_reboot_pending)
             gki.checking -> stringResource(R.string.gki_checking)

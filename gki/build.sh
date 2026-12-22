@@ -1,11 +1,13 @@
 #!/bin/bash
 # Build Cam's GKI kernel for one device and ROM (gki/targets.json), in WSL or CI.
 #
-#   bash gki/build.sh <target> [--no-ksu] [--sync-only] [--image-only]
+#   bash gki/build.sh <target> [--fixed] [--no-ksu] [--sync-only] [--image-only]
 #
+#   --fixed       the second variant: Google's later patches (the target's "fixes" series) applied to
+#                 the stock tree; writes gkifix-* and cam-gkifix-* instead of gki-* and cam-gki-*
 #   --no-ksu      build the untouched Google tree (checks the toolchain reproduces the stock Image)
 #   --sync-only   only sync the tree
-#   --image-only  build, check and write the release files (gki-<target>-<ver>.Image.xz + .json),
+#   --image-only  build, check and write the release files (gki[fix]-<target>-<ver>.Image.xz + .json),
 #                 do not pack a boot image (CI has no stock boot partition)
 #
 # Environment:
@@ -18,14 +20,15 @@ set -euo pipefail
 
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 TARGETS="$SRC/gki/targets.json"
-TARGET="${1:?usage: gki/build.sh <target> [--no-ksu] [--sync-only] [--image-only]}"
+TARGET="${1:?usage: gki/build.sh <target> [--fixed] [--no-ksu] [--sync-only] [--image-only]}"
 shift
-NO_KSU=0 SYNC_ONLY=0 IMAGE_ONLY=0
+NO_KSU=0 SYNC_ONLY=0 IMAGE_ONLY=0 FIXED=0
 for arg in "$@"; do
   case "$arg" in
     --no-ksu) NO_KSU=1 ;;
     --sync-only) SYNC_ONLY=1 ;;
     --image-only) IMAGE_ONLY=1 ;;
+    --fixed) FIXED=1 ;;
     *) echo "unknown option $arg" >&2; exit 2 ;;
   esac
 done
@@ -62,6 +65,20 @@ for t in ts:
         print(t["id"])
 PY
 )
+
+VARIANT=standard PREFIX=gki FIXES_DIR="" FIXES_BETA=false
+if [ "$FIXED" = 1 ]; then
+  [ "$NO_KSU" = 0 ] || { echo "--fixed and --no-ksu do not go together" >&2; exit 2; }
+  read -r FIXES_DIR FIXES_BETA < <(python3 - "$TARGETS" "$TARGET" <<'PY'
+import json, sys
+path, target = sys.argv[1:]
+fixes = next(t for t in json.load(open(path))["targets"] if t["id"] == target).get("fixes")
+print(f"{fixes['dir']} {json.dumps(fixes['beta'])}" if fixes else "")
+PY
+) || true
+  [ -n "$FIXES_DIR" ] || { echo "$TARGET has no fixes in gki/targets.json" >&2; exit 2; }
+  VARIANT=fixed PREFIX=gkifix
+fi
 
 WORK="${WORK:-$HOME/gki-build}"
 OUT="${OUT:-$SRC/gki/out}"
@@ -107,6 +124,12 @@ if [ "$NO_KSU" = 0 ]; then
   git clone -q --bare --no-local "$SRC" "$BARE"
   KSU_GIT_VERSION=$(git -C "$BARE" rev-list --count HEAD)
   KSU_SOURCE_ID=$(git -C "$BARE" ls-tree --full-tree -r HEAD -- kernel uapi | grep -v 'kernel/tests/' | git -C "$BARE" hash-object --stdin)
+  if [ "$FIXED" = 1 ]; then
+    # "+<6 hex>" tells the fixed kernel from the plain one (camd gki status) and one series from
+    # the next; the field holds 47 characters (uapi/supercall.h)
+    PATCH_ID=$(git -C "$BARE" ls-tree HEAD "$FIXES_DIR/" | grep '\.patch$' | git -C "$BARE" hash-object --stdin | cut -c1-6)
+    KSU_SOURCE_ID="$KSU_SOURCE_ID+$PATCH_ID"
+  fi
   KSU_DIR=common/drivers/kernelsu
   rm -rf "$KSU_DIR"
   mkdir -p "$KSU_DIR"
@@ -126,6 +149,20 @@ EOF
   # from git so the release string stays the stock one (kernelsu/ is untracked)
   git -C common update-index --assume-unchanged drivers/Makefile
   echo "Cam version $((30000 + KSU_GIT_VERSION)), source id $KSU_SOURCE_ID"
+fi
+
+if [ "$FIXED" = 1 ]; then
+  log "patches of $FIXES_DIR"
+  FIXES="$WORK/fixes-$TARGET"
+  rm -rf "$FIXES"
+  mkdir -p "$FIXES"
+  git -C "$BARE" archive HEAD "$FIXES_DIR" | tar -x -C "$FIXES"
+  for p in "$FIXES/$FIXES_DIR"/*.patch; do
+    git -C common apply "$p" || { echo "does not apply: ${p##*/}"; exit 1; }
+  done
+  # hidden from git like drivers/Makefile: the release string must not end in -dirty
+  git -C common diff --name-only | (cd common && xargs git update-index --assume-unchanged --)
+  echo "$(ls "$FIXES/$FIXES_DIR"/*.patch | wc -l) patches applied"
 fi
 
 log "build (jobs $JOBS)"
@@ -197,24 +234,31 @@ if [ "$NO_KSU" = 1 ]; then
   exit 0
 fi
 grep -aq "camd" dist/Image || { echo "Cam is missing from the Image"; exit 1; }
+# the variant the kernel says it is has to be the one built
+BUILT_ID=$(grep -aoE "${KSU_SOURCE_ID%%+*}(\+[0-9a-f]{6})?" dist/Image | sort -u) || true
+[ "$BUILT_ID" = "$KSU_SOURCE_ID" ] || { echo "source id in the Image: $BUILT_ID, expected $KSU_SOURCE_ID"; exit 1; }
+echo "source id $BUILT_ID ($VARIANT)"
 
 log "release files"
 # what the Manager downloads (camd gki install-kernel): the kernel and what it was built for,
 # once per ROM that runs this kernel
 KSU_VERSION=$((30000 + KSU_GIT_VERSION))
 mkdir -p "$OUT"
-xz -T0 -9 -c dist/Image > "$OUT/gki-$TARGET-$KSU_VERSION.Image.xz"
+xz -T0 -9 -c dist/Image > "$OUT/$PREFIX-$TARGET-$KSU_VERSION.Image.xz"
 for T in $TARGET $SHARERS; do
-  BASE="$OUT/gki-$T-$KSU_VERSION"
-  [ "$T" = "$TARGET" ] || cp "$OUT/gki-$TARGET-$KSU_VERSION.Image.xz" "$BASE.Image.xz"
-  python3 - "$TARGETS" "$T" dist/Image "$BASE.json" "$KSU_VERSION" "$KSU_SOURCE_ID" <<'PY'
+  BASE="$OUT/$PREFIX-$T-$KSU_VERSION"
+  [ "$T" = "$TARGET" ] || cp "$OUT/$PREFIX-$TARGET-$KSU_VERSION.Image.xz" "$BASE.Image.xz"
+  python3 - "$TARGETS" "$T" dist/Image "$BASE.json" "$KSU_VERSION" "$KSU_SOURCE_ID" \
+    "$VARIANT" "$FIXES_BETA" <<'PY'
 import hashlib, json, sys
-targets, target, image, out, ksu, source_id = sys.argv[1:]
+targets, target, image, out, ksu, source_id, variant, beta = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
 # stock_kernel_sha256 lets other ROMs with this stock kernel take it (camd checks their boot)
 info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256", "stock_kernel_sha256")}
 info.update(target=target, cam_version=int(ksu), source_id=source_id,
             kernel_sha256=hashlib.sha256(open(image, "rb").read()).hexdigest())
+if variant != "standard":
+    info.update(variant=variant, beta=json.loads(beta))
 json.dump(info, open(out, "w"), indent=2)
 PY
   ls -la "$BASE.Image.xz" "$BASE.json"
@@ -233,14 +277,14 @@ for T in $TARGET $SHARERS; do
   fi
   [ "$(sha256sum "$STOCK_BOOT" | cut -d' ' -f1)" = "$WANT" ] ||
     { echo "$STOCK_BOOT is not the stock boot partition"; exit 1; }
-  IMG="$OUT/cam-gki-$T-$KSU_VERSION.img"
+  IMG="$OUT/cam-$PREFIX-$T-$KSU_VERSION.img"
   python3 "$SRC/gki/pack_boot.py" --stock "$STOCK_BOOT" --kernel dist/Image --out "$IMG"
-  python3 - "$TARGETS" "$T" "$IMG" "$KSU_VERSION" <<'PY'
+  python3 - "$TARGETS" "$T" "$IMG" "$KSU_VERSION" "$KSU_SOURCE_ID" "$VARIANT" <<'PY'
 import hashlib, json, sys
-targets, target, img, ksu = sys.argv[1:]
+targets, target, img, ksu, source_id, variant = sys.argv[1:]
 t = next(t for t in json.load(open(targets))["targets"] if t["id"] == target)
 info = {k: t[k] for k in ("model", "rom", "release", "version", "stock_boot_sha256")}
-info.update(target=target, cam_version=int(ksu),
+info.update(target=target, cam_version=int(ksu), source_id=source_id, variant=variant,
             sha256=hashlib.sha256(open(img, "rb").read()).hexdigest())
 json.dump(info, open(img + ".json", "w"), indent=2)
 print(f"{img}\nsha256 {info['sha256']}")

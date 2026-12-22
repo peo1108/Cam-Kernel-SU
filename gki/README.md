@@ -61,6 +61,7 @@ sha256. No Y900 was at hand when it was added: try it with `fastboot boot` first
 
     bash gki/build.sh y700g5-088            # sync, build, check, pack
     SKIP_SYNC=1 bash gki/build.sh y700g5-088
+    bash gki/build.sh y700g5-088 --fixed    # the second variant, below
     bash gki/build.sh y700g5-088 --no-ksu   # Google's tree only, compared with Google's Image
 
 The tree is `~/gki-build/<target>` (about 24 GB). Packing needs the stock boot partition at
@@ -72,6 +73,30 @@ ci.android.com) and `gki/out/<target>-stock/config` (`zcat /proc/config.gz`). Th
 `pack_boot.py` puts the kernel into the stock boot image (header v4, kernel only), moving the
 GKI signature blob and the AVB vbmeta behind it and updating the AVB footer, as magiskboot does
 (`python -X utf8 -m unittest discover -s gki -p 'test_*.py'`).
+
+## The fixed variant (`--fixed`)
+
+The plain kernel keeps the bugs of the ROM's. A target with `fixes` in `targets.json` (Y700 Gen5) has a
+second variant: the patches in `y700g5-088/fixes/`, taken from the branch Google still maintains for the
+same KMI (`android16-6.12-2025-09`), applied to the stock tree in name order. The three checks above hold
+for it too, so `uname -r`, the config and the module CRCs stay the ROM's. Only code in the Image can be
+fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Design:
+`docs/superpowers/specs/2026-12-22-gki-two-variants-design.md`.
+
+- Files are `gkifix-<target>-<version>.*` and `cam-gkifix-*.img`: Managers from before the variants look
+  for `gki-*` and must not find it.
+- The kernel's source id is `<40 hex>+<6 hex>`, the last six from the series: that is how camd and the
+  Manager know what runs, also after `fastboot boot`.
+- `fixes/NOTES.md` has the hand edits, what must ship together, and every commit read and left out.
+
+Before a new series goes out (look at Google's branch monthly):
+
+1. `git fetch` the branch into a `kernel/common` clone and run
+   `python3 gki/check_fixes.py --repo <clone> --rev <branch>`. Read each commit it lists, then add it as
+   the next `NNNN-*.patch` (`git cherry-pick -x`, `git format-patch --zero-commit --no-signature`) or note
+   it. Android's follow-ups have no `Fixes:` tag; missing eight of them gave 48 lock warnings on the tablet.
+2. `scripts/qemu_gki_stress.sh <image>` on the new build: no wrong result, no kernel warning.
+3. `fastboot boot` on the tablet, then the usual device checks.
 
 ## On the device
 

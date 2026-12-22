@@ -299,6 +299,7 @@ function reviewTester(x: any, status: 'approved' | 'rejected') {
 // Sections the Manager sends (account/ProblemReport.kt), in reading order; unknown ones come after.
 const SECTIONS: [string, string][] = [
   ['basic', 'Máy và phiên bản'],
+  ['gki', 'Kernel GKI (camd gki status)'],
   ['hiding_audit', 'Kiểm tra ẩn root (camd hiding-audit)'],
   ['features', 'Tính năng kernel'],
   ['boot_guard', 'Boot guard'],

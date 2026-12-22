@@ -102,6 +102,14 @@ class GkiStatusTest {
     }
 
     @Test
+    fun reportSaysWhichKernelRuns() {
+        assertEquals("GKI fixed", parseGkiStatus(fixedStatus)!!.reportName())
+        assertEquals("GKI standard", parseGkiStatus(fixedStatus)!!.copy(variant = GkiVariant.Standard).reportName())
+        assertEquals("LKM", parseGkiStatus(lkmStatus)!!.reportName())
+        assertEquals("Cam not in the kernel", parseGkiStatus(fixedStatus)!!.copy(version = 0).reportName())
+    }
+
+    @Test
     fun variantsShownWhenOfferedOrRunning() {
         val plain = parseGkiStatus(gkiStatus())!!
         val none = mapOf(GkiVariant.Standard to lookup(33391), GkiVariant.Fixed to GkiLookup(null, GkiProblem.NoFixed))

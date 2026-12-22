@@ -8,6 +8,8 @@ import cam.caesar.vn.account.Account
 import cam.caesar.vn.account.ProblemReport
 import cam.caesar.vn.data.repository.HidingRulesRepository
 import cam.caesar.vn.files.shellQuote
+import cam.caesar.vn.gki.parseGkiStatus
+import cam.caesar.vn.gki.reportName
 import cam.caesar.vn.ui.screen.home.getManagerVersion
 
 // Cam-only (docs/CAM_CHANGES.md row 98): what a problem report for Cam holds, gathered with root.
@@ -54,11 +56,18 @@ fun collectProblemReport(context: Context, note: String): ProblemReport {
     val uname = runCatching { Os.uname() }.getOrNull()
     val camdVersion = camdCmd("--version", 10).lineSequence().firstOrNull().orEmpty()
 
+    val gki = camdCmd("gki status")
+    // null: an older camd, or no answer; the section then holds what it said
+    val rootType = parseGkiStatus(gki)?.reportName()
+
     val basic = buildString {
         appendLine("Manager: ${version?.versionName} (${version?.versionCode})")
         appendLine("camd: $camdVersion")
         appendLine("camd source: ${camdCmd("debug source-id", 10)}")
         appendLine("Kernel (Cam): ${Cam.version}, LKM: ${Cam.isLkmMode}, safe mode: ${Cam.isSafeMode}")
+        appendLine("Root type: ${rootType ?: "unknown"}")
+        // 5 is normal on the Y700 Gen5, 9 or 13 its audio driver (gki/y700g5-088/fixes/NOTES.md)
+        appendLine("Kernel warnings since boot: ${sh("cat /sys/kernel/warn_count")}")
         appendLine("Hiding rules: v${rules?.version}")
         appendLine("Brand: ${Build.BRAND}, model: ${Build.MODEL}, device: ${Build.DEVICE}, product: ${Build.PRODUCT}")
         appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), fingerprint: ${Build.FINGERPRINT}")
@@ -93,6 +102,7 @@ fun collectProblemReport(context: Context, note: String): ProblemReport {
 
     val sections = listOf(
         "basic" to basic,
+        "gki" to gki,
         "hiding_audit" to audit,
         "features" to camdCmd("feature list"),
         "boot_guard" to camdCmd("boot-guard status"),
@@ -112,7 +122,7 @@ fun collectProblemReport(context: Context, note: String): ProblemReport {
         "android" to "${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})",
         "cam" to "${version?.versionName} (${version?.versionCode})",
         "kernel" to (uname?.release ?: ""),
-        "lkm" to Cam.version.toString(),
+        "lkm" to listOfNotNull(Cam.version.toString(), rootType).joinToString(" · "),
         "camd" to camdVersion,
         "rules" to (rules?.let { "v${it.version}" } ?: ""),
     )

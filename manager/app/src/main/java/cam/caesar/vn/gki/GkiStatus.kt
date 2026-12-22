@@ -85,6 +85,17 @@ fun parseGkiStatus(json: String): GkiStatus? = runCatching {
     )
 }.getOrNull()
 
+/**
+ * For a problem report: which kernel runs. Both GKI variants have the same version number, uname
+ * and /proc/version, so nothing else in a report tells them apart.
+ */
+fun GkiStatus.reportName(): String = when {
+    lkm -> "LKM"
+    // camd says lkm: false as well when no Cam kernel answers
+    version == 0L -> "Cam not in the kernel"
+    else -> "GKI ${variant.wire}"
+}
+
 /** What the Root type card says beside the version of an installed root type. */
 enum class RootNote {
     /** the LKM waits in init_boot while the GKI runs */

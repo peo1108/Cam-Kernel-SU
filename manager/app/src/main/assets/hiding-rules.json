@@ -1,8 +1,8 @@
 {
-  "version": 50,
-  "updated": "2026-12-21",
-  "duckDetector": "42efe1042f303d1027acf70eb91a8256ae8dbb3b",
-  "duckDetectorAt": "2026-12-21T05:25:52Z",
+  "version": 51,
+  "updated": "2026-12-22",
+  "duckDetector": "6080b554f71aec37af5d2b956b9cea5edc0fd4b5",
+  "duckDetectorAt": "2026-12-21T15:44:51Z",
   "duckPending": ["heap residue", "App Zygote attr/current timing", "root SELinux types timing", "SELinuxFS same-FD transaction", "SELinuxFS access tail", "SELinuxFS context NUL tail", "faccessat/fchownat timing"],
   "mountSources": ["APatch", "magisk", "worker"],
   "mapMarkers": [

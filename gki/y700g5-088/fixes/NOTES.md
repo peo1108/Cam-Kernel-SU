@@ -1,13 +1,14 @@
 # Notes on the fixed series
 
-119 patches from `android16-6.12-2025-09` (Google's branch with the same KMI, 5) on top of the ROM's
-`1750f757fabe`: 87 security fixes (0001-0087, picked from the commits after 2025-08-14), 22 against
-stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 0001-0109 booted and were
+167 patches on top of the ROM's `1750f757fabe`. 119 come from `android16-6.12-2025-09` (Google's branch with
+the same KMI, 5): 87 security fixes (0001-0087, picked from the commits after 2025-08-14), 22 against
+stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 48 come from the stable branch
+(0120-0167, "Third batch"). 0001-0109 booted and were
 measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
 
 0110-0119 were built (33440, `+4434cc`: version, config and `vmlinux.symvers` match) and booted on the tablet
-on 2026-12-22, first from memory, then installed with `camd gki install-kernel` for longer use. Not released; results
-under "Second batch on the tablet".
+on 2026-12-22, first from memory, then installed with `camd gki install-kernel` for longer use. Released in
+1.2.8-beta.5 (33442, same source id); results under "Second batch on the tablet".
 
 - 0110 `userfaultfd_move` against swap (CVE-2025-38242), 0111 maple tree preallocation (CVE-2025-38364)
 - 0112 `page_pool` use after free (CVE-2025-38129)
@@ -17,7 +18,36 @@ under "Second batch on the tablet".
 - 0118 TCP listen/connect transitions (CVE-2026-143204) with 0119, its follow-up. Eight days old when taken: look for
   more follow-ups.
 
+## Third batch, from the stable branch
+
+Google's branch only takes what Google picks. On 2026-12-23, 2,370 CVEs fixed in 6.12.31 or later were in code built
+into the Image and neither in the ROM, in the series nor on Google's branch. 0120-0167 are the ones of those that an
+app can reach without root, or that hang the tablet or lose data. Merging all of 6.12.x would change the version and the
+module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-6.12.y`.
+
+- epoll: 0120 unbounded recursion (CVE-2025-38614) with 0135, its integer overflow, and 0133 the free after RCU
+  (CVE-2026-43074)
+- futex: 0123 requeue-PI (CVE-2025-39977), 0131 (CVE-2026-31555)
+- memory: 0121, 0160, 0162 userfaultfd (CVE-2025-38686, CVE-2026-99919, CVE-2026-99660), 0124 `PAGEMAP_SCAN`
+  (CVE-2025-40009), 0134 cgroup writeback (CVE-2026-31586), 0153 rmap (CVE-2026-98507), 0161 folio lock
+  (CVE-2026-99731), 0166 copy on write (CVE-2026-146188)
+- binder: 0125 (CVE-2025-40028), 0156, 0157 `TF_UPDATE_TXN` (CVE-2026-98777, CVE-2026-98778)
+- processes, timers, locks: 0126 `/proc` (CVE-2025-40271), 0138 timer migration (CVE-2026-53180), 0142, 0159 POSIX CPU
+  timers (CVE-2026-64370, CVE-2026-99942), 0164 osq (CVE-2026-143257), 0167 signals (CVE-2026-146124)
+- sockets, TCP, IP: 0128 (CVE-2026-22977), 0129 (CVE-2026-23010), 0130, 0155 (CVE-2026-23004, CVE-2026-98596), 0132
+  (CVE-2026-31415), 0136, 0151 af_unix (CVE-2026-64109, CVE-2026-80521), 0139, 0146, 0147 multicast (CVE-2026-53275,
+  CVE-2026-72322, CVE-2026-72323), 0152 (CVE-2026-97940), 0154, 0163 TCP (CVE-2026-98374, CVE-2026-139098)
+- files: 0140, 0143, 0165 fuse (CVE-2026-53388, CVE-2026-64266, CVE-2026-143604), 0141, 0149 exfat (CVE-2026-63808,
+  CVE-2025-38206), 0144, 0145, 0158 f2fs (CVE-2026-63816, CVE-2026-68460, CVE-2026-53017)
+- USB: 0122 (CVE-2025-39760), 0127 audio (CVE-2025-40269), 0137 xpad (CVE-2026-63943), 0148 nintendo
+  (CVE-2026-80772), 0150 usbfs (CVE-2026-80824)
+
+0159-0167 were days to weeks old when taken (6.12.117 to 6.12.122): look for follow-ups.
+
 ## Edited by hand
+
+- 0136, 0141, 0153, 0163, 0165 (`BACKPORT:` in the subject) did not apply as they are: code around the change differs.
+  0153 leaves out a change to a comment in `mm/vma.c`. 0146, 0156 and 0157 applied with fuzz.
 
 - `mm/madvise.c` (0098-0100): the branch also calls the vendor hook `trace_android_vh_mm_do_madvise_bypass`,
   which this kernel does not have; the hook is left out.
@@ -31,7 +61,8 @@ under "Second batch on the tablet".
 
 0098-0101 (`MADV_DONTNEED` under the per-VMA lock) must never ship without 0102-0109
 (`mm/pgsize_migration.c`): without them `linker_ctx()` walks the VMA tree without its lock.
-0114 goes with 0115, 0118 with 0119.
+0114 goes with 0115, 0118 with 0119, 0120 with 0133 and 0135, 0130 with 0155, 0140 with 0143, 0142 with 0159, 0156
+with 0157.
 
 ## Read and left out
 
@@ -102,6 +133,27 @@ code built into the Image, and is neither in it nor on a line below.
 - `c1502fc84d1c` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 ipv6: save dontfrag in cork)
 - `123bcd8f42b7` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 pidfs: improve multi-threaded exec and premature thread-group leader exit polling)
 - `d40ca27602ea` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 fuse: Return EPERM rather than ENOSYS from link())
+
+Touched by the third batch (2026-12-23):
+
+- `b90618a65938` skips an optimisation in ELF padding, no bug behind it (2026-05-07 ANDROID: 16K: skip fault-around in ELF segment padding holes)
+- `a116bd9b14df` feature, tuning or hook, not a fix the series needs (2026-01-19 ANDROID: add trace_android_vh_look_around in the place it's missing)
+- `d33af363289e` feature, tuning or hook, not a fix the series needs (2025-11-24 ANDROID: mm: add vendor hook to activate/unactivate folios)
+- `c2b20ef0a779` a cleanup for the per-VMA lock in `/proc/pid/maps`, which is left out above (2025-11-19 UPSTREAM: fs/proc/task_mmu: remove conversion of seq_file position to unsigned)
+- `9e8a1bb6fba0` feature, tuning or hook, not a fix the series needs (2025-10-15 ANDROID: mm: add vendor hooks for file folio reclaim.)
+- `bb9c59d1f1b4` feature, tuning or hook, not a fix the series needs (2025-08-12 ANDROID: vendor_hook: customize gfp and orders to alloc large folio)
+- `7356f4dbc5bd` feature, tuning or hook, not a fix the series needs (2025-08-08 ANDROID: mm: Add vendor hook to trace wp_page_reuse)
+- `73c426b11f28` feature, tuning or hook, not a fix the series needs (2025-07-31 ANDROID: vendor_hook: Added hook for memory allocation tuning)
+- `c05e52aa04db` feature, tuning or hook, not a fix the series needs (2025-07-28 ANDROID: vendor_hooks: Add hooks in filemap_get_folio)
+- `4f0fccc35a9f` feature, tuning or hook, not a fix the series needs (2025-07-24 ANDROID: vendor_hook: Add hooks to support reader optimistic spin in rwsem)
+- `88ea63a5e6fa` the revert of a patch the series does not have (2025-07-15 Revert "ANDROID: vendor_hooks: export tracepoint symbols")
+- `dbdd2a232019` feature, tuning or hook, not a fix the series needs (2025-07-10 Input: xpad - support Acer NGR 200 Controller)
+- `58330262213a` zoned storage, which this tablet does not have (2025-07-10 f2fs: decrease spare area for pinned files for zoned devices)
+- `5594b4731d65` reverted on this branch by `88ea63a5e6fa` (2025-07-10 ANDROID: vendor_hooks: export tracepoint symbols)
+- `f18e354aa953` feature, tuning or hook, not a fix the series needs (2025-07-07 ANDROID: mm: export vm_normal_folio_pmd to allow vendors to implement simplified smaps)
+- `93abf5e0d584` older than the series and no CVE of its own: stays as the ROM has it (2025-07-06 fs/proc/task_mmu: fix PAGE_IS_PFNZERO detection for the huge zero folio)
+- `3a9e74d158a9` only for PREEMPT_RT (2025-06-27 ipv4/route: Use this_cpu_inc() for stats on PREEMPT_RT)
+- `cb9a1019a63f` feature, tuning or hook, not a fix the series needs (2025-05-29 Input: xpad - add more controllers)
 
 From the CVE list of the second batch (2026-12-22), by reading, not by testing:
 
@@ -191,6 +243,33 @@ From the CVE list of the second batch (2026-12-22), by reading, not by testing:
 - `5eb9c50e0c6d` only for PREEMPT_RT (2025-06-27 net: page_pool: Don't recycle into cache on PREEMPT_RT)
 - `73d01bcbf2aa` for servers with several NUMA nodes (2025-05-29 tcp: bring back NUMA dispersion in inet_ehash_locks_alloc())
 
+### The stable branch
+
+`check_fixes.py` also lists the CVEs published after the commit of `vulns.git` named here that only the stable branch
+fixes, in the areas an app can reach (`STABLE_AREAS`, `STABLE_CORE` and `STABLE_KIND` in the script). Read its list, then
+write the new commit here.
+
+CVE list read up to `0742804fceffb40730dbf7ccfa32d03601c2b0c3` (2026-12-22).
+
+Read for the third batch and not taken, by reading, not by testing (CVE numbers):
+
+- needs root, BPF or a sockmap: 2026-99138, 99139, 98384, 98643, 74714, 139131, 146199, 80792; an MTU above 64 KB:
+  2026-97984, 98393
+- feature off or not set up here: 2026-90003 (PREEMPT_RT), 68459 (`gc_merge`; the tablet mounts `/data` with
+  `nogc_merge`), 143262 (CALIPSO), 99270 (`tcp_migrate_req`), 143150, 142949 (TCP Fast Open server), 23398
+  (`ip_no_pmtu_disc=3`), 64542 (forwarding), 64538 (nexthop objects), 146074 (devmem), 143086 (SCHED_DEADLINE), 99656,
+  99650, 99701 (KSM), 23161, 23177 (large shmem folios), ioam6, rpl, seg6, tunnels, xfrm
+- cannot happen here: 2026-43099 (IPv6 is built in), 139201 (module unload), 143436 (network namespace exit), 99661,
+  99662, 143557-143559, 146038, 146177, 146178 (billions of references), 146390 (`a7379f4ce304`: 256 KB in one piece is
+  always there at boot)
+- would break the module CRCs: 2026-46333 (`task_struct`)
+- little effect: 2026-89996 (leaks a file descriptor), 53006 (debug print), 31648 (only large page cache folios), 68821
+  (MediaProvider implements open)
+- too much change or a conflict for what it brings: 2026-74632, 64418, 63802, 93189, 74658, 31456, 43279, 23089, 53368,
+  23267, 46175 (f2fs after a power loss), 2025-38234 (scheduler), 40085, 40275, MIDI and type II USB audio, HID devices
+  few people own (2025-39806, 2026-80781, 89625, 43111, 93826, 98499, 142900)
+- two days old, look again: 2026-146192
+
 ## Tested deeper on 2026-12-22
 
 Two debug kernels for x86_64 VMs (KASAN, lockdep, kmemleak, DEBUG_VM), the ROM's source without and with the
@@ -235,9 +314,13 @@ Not tested: pen, keyboard, controller and display output, a night unplugged.
   passes too.
 - USB microphone (PD200X, USB Audio 1 and HID): found, records at 44.1 and 48 kHz (16 bit), records while playing, comes
   back after 15 of 15 disconnects. It does not reach the UAC3 code of 0114/0115.
-- `warn_count` was 6: `gcc_usb30_prim_gdsc status stuck at 'on'` (`clk/qcom/gdsc.c:199`, vendor driver, 1.4 s after
-  boot) on top of the usual 5. 33431, without this batch, gave the same warning. Both were `fastboot boot` starts; a
-  `fastboot boot` of 33436 did not give it, and 33440 installed and started normally has the usual 5.
+- 90 s of memory, binder and app load with FUSE and exFAT copies beside it, 25 of 25 forced suspends, 8 reboots (one
+  with the 4 audio driver warnings above): no wrong data, no new warning.
+- Wi-Fi switched off and on while the network tests run: once in 42 rounds the tablet was not online again within 20 s;
+  33436 did the same in 2 of 32. Idle: 15 of 15 in 2-3 s.
+- `warn_count` of 6 or 7 after some `fastboot boot` starts: `gcc_usb30_prim_gdsc status stuck at 'on'`
+  (`clk/qcom/gdsc.c:199`, vendor driver), sometimes with `clk-branch.c:112`. Seen on 33431, 33436 and 33440, never
+  after a normal start.
 
 Not tested: a device with USB Audio 3, forwarded UDP and IPv4/IPv6 change (0116 and 0117 on their real path; the tablet
 has no SIM and shares no network), long use.

@@ -78,7 +78,8 @@ GKI signature blob and the AVB vbmeta behind it and updating the AVB footer, as 
 
 The plain kernel keeps the bugs of the ROM's. A target with `fixes` in `targets.json` (Y700 Gen5) has a
 second variant: the patches in `y700g5-088/fixes/`, taken from the branch Google still maintains for the
-same KMI (`android16-6.12-2025-09`), applied to the stock tree in name order. The three checks above hold
+same KMI (`android16-6.12-2025-09`) and, for what apps can reach, from the stable branch (`linux-6.12.y`), applied to
+the stock tree in name order. The three checks above hold
 for it too, so `uname -r`, the config and the module CRCs stay the ROM's. Only code in the Image can be
 fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Design:
 `docs/superpowers/specs/2026-12-22-gki-two-variants-design.md`.
@@ -89,9 +90,10 @@ fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Desig
   Manager know what runs, also after `fastboot boot`.
 - `fixes/NOTES.md` has the hand edits, what must ship together, and every commit read and left out.
 
-`upstream-watch.yml` reads Google's branch every day (`scripts/upstream_watch.sh gki <dir>`, about 20 s, no
-kernel clone) and keeps one issue, label `upstream-gki`, with the commits that fix a CVE in built-in code or
-touch a file of the series, until each is in the series or noted. `y700g5-088/built_files.txt` says what is
+`upstream-watch.yml` reads Google's branch every day (`scripts/upstream_watch.sh gki <dir>`, about a
+minute, no kernel clone) and keeps one issue, label `upstream-gki`, with the commits that fix a CVE in built-in code or
+touch a file of the series, until each is in the series or noted. It also lists new CVEs that only the stable branch
+fixes, in areas apps reach, until `NOTES.md` names a newer commit of the CVE list ("The stable branch" there). `y700g5-088/built_files.txt` says what is
 built in; after a change of the stock kernel make it again from the build's `dist/vmlinux`:
 
     llvm-dwarfdump --show-sources vmlinux | sed -n 's#^/proc/self/cwd/common/##p' |
@@ -101,7 +103,8 @@ Before a new series goes out:
 
 1. `python3 gki/check_fixes.py --cves <clone of vulns.git>` (or read the issue). Read each commit it
    lists, then add it from a `kernel/common` clone as the next `NNNN-*.patch` (`git cherry-pick -x`, `git format-patch --zero-commit --no-signature`) or note
-   it. Android's follow-ups have no `Fixes:` tag; missing eight of them gave 48 lock warnings on the tablet.
+   it. A stable fix comes from `https://github.com/gregkh/linux/commit/<hash>.patch`, with the same `(cherry picked from
+   commit <hash>)` line. Android's follow-ups have no `Fixes:` tag; missing eight of them gave 48 lock warnings on the tablet.
 2. `scripts/qemu_gki_stress.sh <image>` on the new build: no wrong result, no kernel warning.
 3. `fastboot boot` on the tablet, then the usual device checks.
 

@@ -5,9 +5,9 @@
 stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 0001-0109 booted and were
 measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
 
-**0110-0119 have not been built into a kernel, booted or tested yet**: each patched file compiles with the ROM's
-config, no more. Before a release: the full build (config and `vmlinux.symvers` checks), `scripts/qemu_gki_stress.sh`,
-then the tablet, with a USB controller, USB audio and the hotspot.
+0110-0119 were built (33440, `+4434cc`: version, config and `vmlinux.symvers` match) and booted on the tablet
+on 2026-12-22, first from memory, then installed with `camd gki install-kernel` for longer use. Not released; results
+under "Second batch on the tablet".
 
 - 0110 `userfaultfd_move` against swap (CVE-2025-38242), 0111 maple tree preallocation (CVE-2025-38364)
 - 0112 `page_pool` use after free (CVE-2025-38129)
@@ -166,6 +166,7 @@ From the CVE list of the second batch (2026-12-22), by reading, not by testing:
 - `0fccb6773b1f` already in the ROM's kernel (block: don't use submit_bio_noacct_nocheck in blk_zone_wplug_bio_work)
 - `44a51592ac65` already in the ROM's kernel (f2fs: zone: fix to avoid inconsistence in between SIT and SSA)
 - `b2a2ed8dce8f` already in the ROM's kernel (UPSTREAM: usb: dwc3: gadget: check that event count does not exceed event buffer length)
+- `d877b20082cd` the ROM's dm-verity does not use try_verify_in_tasklet (`dmctl table` on the tablet, 2026-12-22): CVE-2025-38496 (2025-07-16 UPSTREAM: dm-bufio: fix sched in atomic context)
 - `5035b6dea6fc` the revert of a patch the series does not have (Revert "genirq/msi: Store the IOMMU IOVA directly in msi_desc instead of iommu_cookie")
 - `dd2cdf31a02e` the revert of a patch the series does not have (Revert "serial: mctrl_gpio: split disable_ms into sync and no_sync APIs")
 - `1d7d3adfa49d` the revert of a patch the series does not have (Revert "dm: fix dm_blk_report_zones")
@@ -221,14 +222,31 @@ syzkaller (348,000 programs on this kernel, 263,000 on the ROM's) found nothing 
 (not reproduced on the ROM's kernel; same source), and warnings for a corrupt f2fs image and x86 KVM. Look for the
 `dm-snap.c` fix in the next batch.
 
-Not tested: pen, keyboard, controller, USB audio and display output, a night unplugged.
+Not tested: pen, keyboard, controller and display output, a night unplugged.
+
+### Second batch on the tablet
+
+33440 against 33436 (0001-0109), 2026-12-22:
+
+- `scripts/device_smoke.sh` 15/15, every ROM module loaded, Duck Detector 0 Danger with the two USB debugging warnings.
+- TCP (0118): listen-shutdown-connect and connect-unspec-listen are refused (`EINVAL`), both work on 33436; the
+  legitimate listen-shutdown-listen and connect-unspec-connect still work.
+- 15 s each of TCP connections, UDP GSO, `userfaultfd_move` and VMA changes: no wrong data. `scripts/qemu_gki_stress.sh`
+  passes too.
+- USB microphone (PD200X, USB Audio 1 and HID): found, records at 44.1 and 48 kHz (16 bit), records while playing, comes
+  back after 15 of 15 disconnects. It does not reach the UAC3 code of 0114/0115.
+- `warn_count` was 6: `gcc_usb30_prim_gdsc status stuck at 'on'` (`clk/qcom/gdsc.c:199`, vendor driver, 1.4 s after
+  boot) on top of the usual 5. 33431, without this batch, gave the same warning. Both were `fastboot boot` starts; a
+  `fastboot boot` of 33436 did not give it, and 33440 installed and started normally has the usual 5.
+
+Not tested: a device with USB Audio 3, forwarded UDP and IPv4/IPv6 change (0116 and 0117 on their real path; the tablet
+has no SIM and shares no network), long use.
 
 ## Undecided
 
-Read for the second batch and left for Cam to decide; all but the last apply cleanly.
+Read for the second batch and left for Cam to decide; all apply cleanly.
 
 - `a4f182ffa30c` CVE-2025-38253, tiny, only for Wacom USB devices (2025-07-06 HID: wacom: fix crash in wacom_aes_battery_handler())
 - `5581e694d3a1` CVE-2025-38391, tiny, only with a dock that names a pin assignment that does not exist (2025-07-10 usb: typec: altmodes/displayport: do not index invalid pin_assignments)
 - `456019adaa2f` CVE-2025-38424, a crash while profiling an app that exits; moves a call in do_exit() (2025-06-27 perf: Fix sample vs do_exit())
 - `8cafd7266fa0` CVE-2025-38058, a narrow race with umount (2025-05-29 __legitimize_mnt(): check for MNT_SYNC_UMOUNT should be under mount_lock)
-- `d877b20082cd` CVE-2025-38496, matters only if the ROM's dm-verity runs with try_verify_in_tasklet (look at `dmctl table` on the tablet); needs a hand edit (2025-07-16 UPSTREAM: dm-bufio: fix sched in atomic context)

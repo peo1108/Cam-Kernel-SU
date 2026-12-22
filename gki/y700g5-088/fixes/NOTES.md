@@ -106,6 +106,17 @@ Two oddities, neither one a fault of the series:
   driver (`lpass_cdc_add_child_devices`): 3 of 20 boots with the series, 4 of 20 without it. `warn_count` is then
   9 or 13 instead of 5.
 
+The released 1.2.8-beta.3 (33436, installed from the app) passed the same checks again on the tablet. Forcing suspend
+(`echo mem > /sys/power/state`) while the screen is being woken adds warnings from `firmware_loader/fallback.c:148`, 3 per
+firmware request: the vendor touch driver (`nvt_36xxx`) asks for its firmware while the helper is locked. Both variants do
+it, so a `warn_count` that grows by 3 is not from the series either (0007 touches that directory, but only a sysfs show).
+
+syzkaller (348,000 programs on this kernel, 263,000 on the ROM's) found nothing in the patched code. Seen outside it:
+`snapshot_ctr` (`drivers/md/dm-snap.c`) reads freed memory when a snapshot table names one device as origin and COW
+(reproduced on both kernels; only root can open `/dev/device-mapper`), a `WARN_ON_ONCE` in `ublk_uring_cmd_cancel_fn`
+(not reproduced on the ROM's kernel; same source), and warnings for a corrupt f2fs image and x86 KVM. Look for the
+`dm-snap.c` fix in the next batch.
+
 Not tested: pen, keyboard, controller, USB audio and display output, a night unplugged.
 
 ## Next batch: known CVEs older than the first survey

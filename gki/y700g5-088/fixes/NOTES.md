@@ -92,7 +92,13 @@ Two debug kernels for x86_64 VMs (KASAN, lockdep, kmemleak, DEBUG_VM), the ROM's
 series, ran the same tests side by side: kselftest (mm, net, epoll, af_unix, binderfs, futex, HID, proc, seccomp,
 user_events and others), LTP (mm, syscalls, cve), f2fs with and without compression under fsstress and then
 fsck. On the TB323FU: 20 reboots of each variant, 100 s of memory and binder load, FUSE and exFAT copies,
-100 suspend cycles. Only two differences or oddities, neither one a fault of the series:
+100 suspend cycles. The series stops two attacks that work on the ROM's kernel in LTP:
+
+- `cve-2026-43499` (GhostLock, `ghostlock`): the ROM's kernel panics in `rt_mutex_adjust_prio_chain` (2 of 2 runs);
+  with 0019 it survives all 18 attempts of the test.
+- `cve-2026-43284` (`xfrm01`): the page cache is overwritten through an ESP splice on the ROM's kernel, not on this one.
+
+Two oddities, neither one a fault of the series:
 
 - LTP `connect02` (`cve-2018-9568`) passes on the ROM's kernel and is skipped on this one: 0085 removes the
   socket option `IPV6_ADDRFORM`, as upstream did. `setsockopt` answers `ENOPROTOOPT`.

@@ -382,8 +382,8 @@ enum Gki {
         image: PathBuf,
     },
 
-    /// Put a release's kernel (gki-<target>-<version>.Image.xz) into the stock boot copy and
-    /// write it to this slot's boot
+    /// Put a release's kernel (gki-<target>-<version>.Image.xz, or gkifix- for the one with
+    /// Google's later fixes) into the stock boot copy and write it to this slot's boot
     InstallKernel {
         /// the kernel, xz-compressed
         image: PathBuf,

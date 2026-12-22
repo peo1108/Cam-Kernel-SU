@@ -16,6 +16,10 @@
 //! The LKM in init_boot stays as the way back, until `camd gki remove-lkm` writes the stock
 //! init_boot (`stock_init_boot.rs`); only for a GKI that reached boot-completed `STABLE_BOOTS`
 //! times. `camd gki restore` then puts the LKM back before it touches boot.
+//!
+//! A release may carry two kernels for a target (`Variant`): the stock sources with Cam, and the
+//! same with Google's later fixes (`gkifix-<target>-<version>.*`). Both report the same version,
+//! so the source id tells which one runs.
 #![cfg_attr(not(target_os = "android"), allow(dead_code))]
 
 use std::fs;
@@ -23,6 +27,43 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
+
+/// Which of a release's two kernels: see `gki/README.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Variant {
+    /// the ROM's kernel with Cam, nothing else changed
+    Standard,
+    /// with the patches in the target's `fixes` directory
+    Fixed,
+}
+
+impl Variant {
+    /// `<commit>` or, with patches, `<commit>+<hash of the series>`.
+    pub fn of_source_id(source_id: &str) -> Self {
+        if source_id.contains('+') {
+            Self::Fixed
+        } else {
+            Self::Standard
+        }
+    }
+
+    /// From a `.json` of `gki/build.sh` or a state file; those from before there were two
+    /// variants say nothing and mean the standard one.
+    pub fn from_json(v: &Value) -> Self {
+        match v.get("variant").and_then(Value::as_str) {
+            Some("fixed") => Self::Fixed,
+            Some(_) => Self::Standard,
+            None => Self::of_source_id(v.get("source_id").and_then(Value::as_str).unwrap_or("")),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Fixed => "fixed",
+        }
+    }
+}
 
 /// `<img>.json`, written next to the image by `gki/build.sh`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,9 +76,12 @@ pub struct GkiImageInfo {
     pub cam_version: u32,
     pub sha256: String,
     pub stock_boot_sha256: String,
+    /// None: from a build.sh that did not say
+    pub source_id: Option<String>,
+    pub variant: Variant,
 }
 
-/// `gki-<target>-<version>.json`, published with each release beside the kernel's `.Image.xz`.
+/// `gki-<target>-<version>.json` (or `gkifix-`), published with each release beside the kernel's `.Image.xz`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GkiKernelInfo {
     pub target: String,
@@ -47,6 +91,7 @@ pub struct GkiKernelInfo {
     pub version: String,
     pub cam_version: u32,
     pub source_id: String,
+    pub variant: Variant,
     /// sha256 of the uncompressed Image
     pub kernel_sha256: String,
     pub stock_boot_sha256: String,
@@ -74,6 +119,9 @@ pub struct Pending {
     pub version: String,
     pub cam_version: u32,
     pub sha256: String,
+    /// None: written by a camd that did not compare it
+    pub source_id: Option<String>,
+    pub variant: Variant,
 }
 
 /// `gki_check.json`: what the first boot after flashing found.
@@ -91,6 +139,8 @@ pub struct RunningKernel {
     pub version: String,
     pub is_lkm: bool,
     pub cam_version: u32,
+    /// empty when the kernel did not say
+    pub source_id: String,
 }
 
 fn str_field(v: &Value, key: &str) -> Result<String> {
@@ -118,6 +168,8 @@ impl GkiImageInfo {
             cam_version: u32_field(v, "cam_version")?,
             sha256: str_field(v, "sha256")?,
             stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
+            source_id: str_field(v, "source_id").ok(),
+            variant: Variant::from_json(v),
         })
     }
 }
@@ -132,6 +184,7 @@ impl GkiKernelInfo {
             version: str_field(v, "version")?,
             cam_version: u32_field(v, "cam_version")?,
             source_id: str_field(v, "source_id")?,
+            variant: Variant::from_json(v),
             kernel_sha256: str_field(v, "kernel_sha256")?,
             stock_boot_sha256: str_field(v, "stock_boot_sha256")?,
             stock_kernel_sha256: str_field(v, "stock_kernel_sha256").ok(),
@@ -182,8 +235,13 @@ impl StockBoot<'_> {
 }
 
 /// `gki_installed.json`: the Cam GKI kernel last written, for the Manager.
-pub fn installed_json(target: &str, cam_version: u32, source_id: &str) -> Value {
-    json!({ "target": target, "cam_version": cam_version, "source_id": source_id })
+pub fn installed_json(target: &str, cam_version: u32, source_id: &str, variant: Variant) -> Value {
+    json!({
+        "target": target,
+        "cam_version": cam_version,
+        "source_id": source_id,
+        "variant": variant.as_str(),
+    })
 }
 
 /// Unpacks a release's `.Image.xz` (xz-utils, CRC64 check).
@@ -220,9 +278,14 @@ pub fn patch_boot(info: &GkiKernelInfo, stock: &[u8], kernel: &[u8]) -> Result<V
     crate::gki_pack::pack(stock, kernel)
 }
 
-/// `boot-cam-gki-<version>.img`, or the first free `-2`, `-3`... when that name is taken.
-pub fn patched_name(cam_version: u32, exists: impl Fn(&str) -> bool) -> String {
-    let base = format!("boot-cam-gki-{cam_version}");
+/// `boot-cam-gki-<version>.img` (`gkifix` for the fixed kernel), or the first free `-2`, `-3`...
+/// when that name is taken.
+pub fn patched_name(variant: Variant, cam_version: u32, exists: impl Fn(&str) -> bool) -> String {
+    let kind = match variant {
+        Variant::Standard => "gki",
+        Variant::Fixed => "gkifix",
+    };
+    let base = format!("boot-cam-{kind}-{cam_version}");
     let mut name = format!("{base}.img");
     let mut n = 2;
     while exists(&name) {
@@ -242,8 +305,11 @@ fn read_json(path: &Path) -> Result<Value> {
 pub fn patch(boot: &Path, kernel_xz: &Path, info_path: &Path, out_dir: &Path) -> Result<()> {
     let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
     println!(
-        "- {} (stock kernel of ROM {}), Cam {}",
-        info.target, info.rom, info.cam_version
+        "- {} (stock kernel of ROM {}), Cam {}, {} kernel",
+        info.target,
+        info.rom,
+        info.cam_version,
+        info.variant.as_str()
     );
     let stock = fs::read(boot).with_context(|| format!("read {}", boot.display()))?;
     let file =
@@ -251,7 +317,7 @@ pub fn patch(boot: &Path, kernel_xz: &Path, info_path: &Path, out_dir: &Path) ->
     let kernel = unpack_xz(file).with_context(|| format!("unpack {}", kernel_xz.display()))?;
     let image = patch_boot(&info, &stock, &kernel)?;
     println!("- stock boot and kernel match, kernel replaced");
-    let name = patched_name(info.cam_version, |n| out_dir.join(n).exists());
+    let name = patched_name(info.variant, info.cam_version, |n| out_dir.join(n).exists());
     let out = out_dir.join(name);
     if let Err(e) = fs::write(&out, &image) {
         // a half-written boot image must not look flashable
@@ -272,6 +338,8 @@ impl Pending {
             version: str_field(v, "version")?,
             cam_version: u32_field(v, "cam_version")?,
             sha256: str_field(v, "sha256")?,
+            source_id: str_field(v, "source_id").ok(),
+            variant: Variant::from_json(v),
         })
     }
 
@@ -283,6 +351,8 @@ impl Pending {
             "version": self.version,
             "cam_version": self.cam_version,
             "sha256": self.sha256,
+            "source_id": self.source_id,
+            "variant": self.variant.as_str(),
         })
     }
 }
@@ -421,6 +491,17 @@ pub fn evaluate_boot(pending: &Pending, running: &RunningKernel) -> CheckOutcome
             "Cam {} is running, {} was flashed",
             running.cam_version, pending.cam_version
         ));
+    } else if let Some(want) = &pending.source_id
+        && !running.is_lkm
+        && !running.source_id.is_empty()
+        && running.source_id != *want
+    {
+        // both variants of a release have the same version: the other one is still in boot
+        problems.push(format!(
+            "source {} is running, {want} ({}) was flashed",
+            running.source_id,
+            pending.variant.as_str()
+        ));
     }
     CheckOutcome {
         target: pending.target.clone(),
@@ -484,6 +565,10 @@ pub struct GkiHealth {
     pub pending: bool,
     /// `gki_installed.json`'s version
     pub installed: Option<u32>,
+    /// of the running kernel
+    pub variant: Variant,
+    /// `gki_installed.json`'s
+    pub installed_variant: Variant,
     /// how the first boot after the flash went
     pub check_ok: Option<bool>,
     pub boots: u32,
@@ -497,7 +582,7 @@ pub fn check_stable(h: &GkiHealth) -> Result<()> {
     if h.pending {
         bail!("a GKI kernel was written and has not booted yet: reboot first");
     }
-    if h.installed != Some(h.cam_version) {
+    if h.installed != Some(h.cam_version) || h.installed_variant != h.variant {
         bail!("the running kernel is not the GKI Cam installed");
     }
     if h.check_ok != Some(true) {
@@ -533,8 +618,8 @@ mod device {
 
     use super::{
         BackupAction, Boots, DeviceFacts, GkiHealth, GkiImageInfo, GkiKernelInfo, Pending,
-        RunningKernel, StockBoot, backup_file_name, check_device, check_image, check_kernel,
-        check_kernel_device, check_stable, count_boot, evaluate_boot, flash_to_check,
+        RunningKernel, StockBoot, Variant, backup_file_name, check_device, check_image,
+        check_kernel, check_kernel_device, check_stable, count_boot, evaluate_boot, flash_to_check,
         installed_json, kept_lkm_file_name, plan_backup, read_json, unpack_xz,
     };
     use crate::{assets, boot_patch, defs, stock_init_boot, supercalls, utils};
@@ -622,8 +707,10 @@ mod device {
         let _ = fs::remove_file(defs::GKI_CHECK_PATH);
         let _ = fs::remove_file(defs::GKI_BOOTS_PATH);
         println!(
-            "- {} (Cam {}) written to boot{slot}; reboot to run it",
-            pending.target, pending.cam_version
+            "- {} (Cam {}, {} kernel) written to boot{slot}; reboot to run it",
+            pending.target,
+            pending.cam_version,
+            pending.variant.as_str()
         );
         Ok(())
     }
@@ -656,20 +743,31 @@ mod device {
             version: info.version.clone(),
             cam_version: info.cam_version,
             sha256: info.sha256.clone(),
+            source_id: info.source_id.clone(),
+            variant: info.variant,
         };
-        let source_id = supercalls::get_source_id().unwrap_or_default();
+        // an image from an older build.sh does not say its source: the running kernel's, as before
+        let source_id = info
+            .source_id
+            .clone()
+            .unwrap_or_else(|| supercalls::get_source_id().unwrap_or_default());
         write_boot(
             &slot,
             &data,
             &pending,
-            &installed_json(&info.target, info.cam_version, &source_id),
+            &installed_json(&info.target, info.cam_version, &source_id, info.variant),
         )
     }
 
     /// `gki-<target>-<version>.Image.xz` + `.json` from a release (the Manager downloads them).
     pub fn install_kernel(image_xz: &Path, info_path: &Path) -> Result<()> {
         let info = GkiKernelInfo::from_json(&read_json(info_path)?)?;
-        println!("- {} for Cam {}", info.target, info.cam_version);
+        println!(
+            "- {} for Cam {}, {} kernel",
+            info.target,
+            info.cam_version,
+            info.variant.as_str()
+        );
         let wanted = check_kernel_device(&info, &device_facts()?)?;
         let file =
             fs::File::open(image_xz).with_context(|| format!("open {}", image_xz.display()))?;
@@ -689,12 +787,19 @@ mod device {
             version: info.version.clone(),
             cam_version: info.cam_version,
             sha256: sha256::digest(image.as_slice()),
+            source_id: Some(info.source_id.clone()),
+            variant: info.variant,
         };
         write_boot(
             &slot,
             &image,
             &pending,
-            &installed_json(&info.target, info.cam_version, &info.source_id),
+            &installed_json(
+                &info.target,
+                info.cam_version,
+                &info.source_id,
+                info.variant,
+            ),
         )
     }
 
@@ -744,15 +849,23 @@ mod device {
         Some(head(&backup_path(slot))? == head(&boot_partition(slot))?)
     }
 
+    fn running_variant() -> Variant {
+        Variant::of_source_id(&supercalls::get_source_id().unwrap_or_default())
+    }
+
     fn health() -> GkiHealth {
         let read = |p: &str| read_json(Path::new(p)).ok();
         let cam_version = supercalls::get_info().version;
+        let installed = read(defs::GKI_INSTALLED_PATH);
         GkiHealth {
             is_lkm: supercalls::is_lkm(),
             cam_version,
             pending: Path::new(defs::GKI_PENDING_PATH).exists(),
-            installed: read(defs::GKI_INSTALLED_PATH)
-                .and_then(|v| super::u32_field(&v, "cam_version").ok()),
+            variant: running_variant(),
+            installed_variant: installed
+                .as_ref()
+                .map_or(Variant::Standard, Variant::from_json),
+            installed: installed.and_then(|v| super::u32_field(&v, "cam_version").ok()),
             check_ok: read(defs::GKI_CHECK_PATH).and_then(|v| v["ok"].as_bool()),
             boots: read(defs::GKI_BOOTS_PATH)
                 .and_then(|v| Boots::from_json(&v).ok())
@@ -894,6 +1007,7 @@ mod device {
         let out = json!({
             "lkm": health.is_lkm,
             "version": health.cam_version,
+            "variant": health.variant.as_str(),
             "release": kernel_release().unwrap_or_default(),
             "slot": slot,
             "stock_backup": backup_path(&slot).exists(),
@@ -957,6 +1071,7 @@ mod device {
             version: fs::read_to_string("/proc/version").unwrap_or_default(),
             is_lkm: supercalls::is_lkm(),
             cam_version: supercalls::get_info().version,
+            source_id: supercalls::get_source_id().unwrap_or_default(),
         };
         let outcome = evaluate_boot(&pending, &running);
         if outcome.ok {
@@ -987,6 +1102,9 @@ mod tests {
     const VERSION: &str = "Linux version 6.12.30-android16-5-g1750f757fabe-ab13938768-4k (kleaf@build-host) #1 SMP PREEMPT Thu Aug 14 19:19:26 UTC 2025";
     const STOCK: &str = "5173be64d8f33749f477d59196367bdeee9536080109fb152a659a51b9ac0073";
 
+    const SOURCE_ID: &str = "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c";
+    const FIXED_ID: &str = "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c+a1b2c3";
+
     fn info() -> GkiImageInfo {
         GkiImageInfo {
             target: "y700g5-088".into(),
@@ -997,6 +1115,8 @@ mod tests {
             cam_version: 33383,
             sha256: "ab".repeat(32),
             stock_boot_sha256: STOCK.into(),
+            source_id: None,
+            variant: Variant::Standard,
         }
     }
 
@@ -1016,6 +1136,8 @@ mod tests {
             version: VERSION.into(),
             cam_version: 33383,
             sha256: "ab".repeat(32),
+            source_id: Some(SOURCE_ID.into()),
+            variant: Variant::Standard,
         }
     }
 
@@ -1025,6 +1147,7 @@ mod tests {
             version: format!("{VERSION}\n"),
             is_lkm: false,
             cam_version: 33383,
+            source_id: SOURCE_ID.into(),
         }
     }
 
@@ -1040,7 +1163,8 @@ mod tests {
             release: RELEASE.into(),
             version: VERSION.into(),
             cam_version: 33390,
-            source_id: "4251b00d404c6d5ebfdb3c9dfe0e973668a9124c".into(),
+            source_id: SOURCE_ID.into(),
+            variant: Variant::Standard,
             kernel_sha256: "cd".repeat(32),
             stock_boot_sha256: STOCK.into(),
             stock_kernel_sha256: None,
@@ -1195,18 +1319,80 @@ mod tests {
     }
 
     #[test]
+    fn variant_comes_from_the_json_or_the_source_id() {
+        assert_eq!(Variant::of_source_id(SOURCE_ID), Variant::Standard);
+        assert_eq!(Variant::of_source_id(FIXED_ID), Variant::Fixed);
+        assert_eq!(Variant::of_source_id(""), Variant::Standard);
+        let of = |v: Value| Variant::from_json(&v);
+        assert_eq!(of(json!({ "variant": "fixed" })), Variant::Fixed);
+        assert_eq!(of(json!({ "variant": "standard" })), Variant::Standard);
+        // releases and state files from before there were two
+        assert_eq!(of(json!({ "source_id": SOURCE_ID })), Variant::Standard);
+        assert_eq!(of(json!({ "source_id": FIXED_ID })), Variant::Fixed);
+        assert_eq!(of(json!({})), Variant::Standard);
+        for v in [Variant::Standard, Variant::Fixed] {
+            assert_eq!(of(json!({ "variant": v.as_str() })), v);
+        }
+    }
+
+    #[test]
+    fn evaluate_boot_other_variant_is_failure() {
+        // both variants of a release have the same version number
+        let fixed = Pending {
+            source_id: Some(FIXED_ID.into()),
+            variant: Variant::Fixed,
+            ..pending()
+        };
+        let out = evaluate_boot(&fixed, &running());
+        assert!(!out.ok);
+        assert_eq!(out.problems.len(), 1, "{:?}", out.problems);
+        let run = RunningKernel {
+            source_id: FIXED_ID.into(),
+            ..running()
+        };
+        assert!(evaluate_boot(&fixed, &run).ok);
+        assert!(!evaluate_boot(&pending(), &run).ok);
+        // a pending state written by an older camd does not say which source it is
+        let old = Pending {
+            source_id: None,
+            ..pending()
+        };
+        assert!(evaluate_boot(&old, &run).ok);
+    }
+
+    #[test]
+    fn pending_of_an_older_camd_still_reads() {
+        let mut v = pending().to_json();
+        let map = v.as_object_mut().unwrap();
+        map.remove("source_id");
+        map.remove("variant");
+        let p = Pending::from_json(&v).unwrap();
+        assert_eq!(p.source_id, None);
+        assert_eq!(p.variant, Variant::Standard);
+        assert_eq!(Pending::from_json(&p.to_json()).unwrap(), p);
+    }
+
+    #[test]
     fn patched_name_never_overwrites() {
-        assert_eq!(patched_name(33400, |_| false), "boot-cam-gki-33400.img");
+        let patched_name = |version, exists: &dyn Fn(&str) -> bool| {
+            patched_name(Variant::Standard, version, exists)
+        };
+        assert_eq!(patched_name(33400, &|_| false), "boot-cam-gki-33400.img");
+        assert_eq!(
+            super::patched_name(Variant::Fixed, 33430, |_| false),
+            "boot-cam-gkifix-33430.img"
+        );
         let taken = ["boot-cam-gki-33400.img", "boot-cam-gki-33400-2.img"];
         assert_eq!(
-            patched_name(33400, |n| taken.contains(&n)),
+            patched_name(33400, &|n| taken.contains(&n)),
             "boot-cam-gki-33400-3.img"
         );
     }
 
     #[test]
     fn installed_json_fields() {
-        let v = installed_json("y700g5-088", 33390, "abc");
+        let v = installed_json("y700g5-088", 33390, "abc", Variant::Fixed);
+        assert_eq!(v["variant"], "fixed");
         assert_eq!(v["target"], "y700g5-088");
         assert_eq!(v["cam_version"], 33390);
         assert_eq!(v["source_id"], "abc");
@@ -1224,6 +1410,12 @@ mod tests {
         .unwrap();
         assert_eq!(GkiImageInfo::from_json(&v).unwrap(), info());
         assert!(GkiImageInfo::from_json(&json!({"model": "TB323FU"})).is_err());
+        let mut v = v;
+        v["source_id"] = json!(FIXED_ID);
+        v["variant"] = json!("fixed");
+        let fixed = GkiImageInfo::from_json(&v).unwrap();
+        assert_eq!(fixed.source_id.as_deref(), Some(FIXED_ID));
+        assert_eq!(fixed.variant, Variant::Fixed);
     }
 
     #[test]
@@ -1322,6 +1514,8 @@ mod tests {
             cam_version: 33400,
             pending: false,
             installed: Some(33400),
+            variant: Variant::Fixed,
+            installed_variant: Variant::Fixed,
             check_ok: Some(true),
             boots: 2,
         };
@@ -1341,6 +1535,10 @@ mod tests {
             },
             GkiHealth {
                 installed: Some(33397),
+                ..good.clone()
+            },
+            GkiHealth {
+                installed_variant: Variant::Standard,
                 ..good.clone()
             },
             GkiHealth {

@@ -1,0 +1,134 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kuniyuki Iwashima <kuniyu@google.com>
+Date: Fri, 4 Sep 2026 03:35:28 +0000
+Subject: [PATCH 118/119] BACKPORT: tcp: Do not allow buggy transitions between
+ ehash and lhash2.
+
+[ Upstream commit 8cc3aef0cb198049805ecc061a2cc7b79b0ae43e ]
+
+The following state transitions have long been a playground for
+syzbot, and recently AI joined in, reporting a lot more bugs.
+
+  * listen() + shutdown() + connect()
+  * connect() + connect(AF_UNSPEC) + listen()
+
+All the fix attempts would add more code to the fast path, which
+is not worth it.
+
+Instead of playing whack-a-mole with these edge-case bugs,
+let's disallow these transitions.
+
+Note that unhashed_state is placed in the 4-byte hole after
+icsk_pmtu_cookie.
+
+  $ pahole -C inet_connection_sock vmlinux
+  struct inet_connection_sock {
+  ...
+	__u32                      icsk_pmtu_cookie;     /*  1208     4 */
+	unsigned char              unhashed_state;       /*  1212     1 */
+
+	/* XXX 3 bytes hole, try to pack */
+
+Bug: 595327686
+Reported-by: Kyle Zeng <kylebot@openai.com>
+Closes: https://lore.kernel.org/netdev/20260731140512.566464-1-david.lee@trailofbits.com/
+Reported-by: Michal Luczaj <mhal@rbox.co>
+Closes: https://lore.kernel.org/netdev/20260803-sockmap-lookup-tcp-leak-v2-0-306e025bfe66@rbox.co/
+Reported-by: Hyunwoo Kim <imv4bel@gmail.com>
+Closes: https://lore.kernel.org/netdev/20260824033331.1084971-1-imv4bel@gmail.com/
+Signed-off-by: Kuniyuki Iwashima <kuniyu@google.com>
+Link: https://patch.msgid.link/20260904033543.2635540-2-kuniyu@google.com
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+Stable-dep-of: 8c011697f76a ("tcp: do not resurrect a former listener with SO_ATTACH_REUSEPORT_[CE]BPF")
+Signed-off-by: Sasha Levin <sashal@kernel.org>
+(cherry picked from commit 79dbec9552ea23ac4429626fa608aff520246d1d)
+[Lee: Store unhashed_state in the existing KABI reserve slot via inline helpers to preserve KMI]
+Signed-off-by: Lee Jones <joneslee@google.com>
+Change-Id: If2933615192c53d7501b38f79b370090a4506207
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit bdab53f4547b2e60219f714235a0be721bece1c3)
+---
+ include/net/inet_connection_sock.h | 13 +++++++++++++
+ net/ipv4/inet_connection_sock.c    |  1 +
+ net/ipv4/inet_hashtables.c         | 11 +++++++++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/include/net/inet_connection_sock.h b/include/net/inet_connection_sock.h
+index 6659d18fee5f..eaf225288b8d 100644
+--- a/include/net/inet_connection_sock.h
++++ b/include/net/inet_connection_sock.h
+@@ -146,6 +146,19 @@ struct inet_connection_sock {
+ #define ICSK_CA_PRIV_SIZE	  sizeof_field(struct inet_connection_sock, icsk_ca_priv)
+ };
+ 
++static inline unsigned char
++inet_csk_unhashed_state(const struct inet_connection_sock *icsk)
++{
++	return (unsigned char)icsk->__kabi_reserved1;
++}
++
++static inline void
++inet_csk_set_unhashed_state(struct inet_connection_sock *icsk,
++			    unsigned char state)
++{
++	icsk->__kabi_reserved1 = state;
++}
++
+ #define ICSK_TIME_RETRANS	1	/* Retransmit timer */
+ #define ICSK_TIME_DACK		2	/* Delayed ack timer */
+ #define ICSK_TIME_PROBE0	3	/* Zero window probe timer */
+diff --git a/net/ipv4/inet_connection_sock.c b/net/ipv4/inet_connection_sock.c
+index 74ac047be224..4d21911222df 100644
+--- a/net/ipv4/inet_connection_sock.c
++++ b/net/ipv4/inet_connection_sock.c
+@@ -1252,6 +1252,7 @@ struct sock *inet_csk_clone_lock(const struct sock *sk,
+ 	if (newsk) {
+ 		struct inet_connection_sock *newicsk = inet_csk(newsk);
+ 
++		inet_csk_set_unhashed_state(newicsk, 0);
+ 		inet_sk_set_state(newsk, TCP_SYN_RECV);
+ 		newicsk->icsk_bind_hash = NULL;
+ 		newicsk->icsk_bind2_hash = NULL;
+diff --git a/net/ipv4/inet_hashtables.c b/net/ipv4/inet_hashtables.c
+index 9bfcfd016e18..c95302acbcf9 100644
+--- a/net/ipv4/inet_hashtables.c
++++ b/net/ipv4/inet_hashtables.c
+@@ -738,6 +738,11 @@ int __inet_hash(struct sock *sk, struct sock *osk)
+ 		return 0;
+ 	}
+ 	WARN_ON(!sk_unhashed(sk));
++
++	if (unlikely(inet_csk_unhashed_state(inet_csk(sk)) &&
++		     inet_csk_unhashed_state(inet_csk(sk)) != TCP_LISTEN))
++		return -EINVAL;
++
+ 	ilb2 = inet_lhash2_bucket_sk(hashinfo, sk);
+ 
+ 	spin_lock(&ilb2->lock);
+@@ -791,6 +796,8 @@ void inet_unhash(struct sock *sk)
+ 			return;
+ 		}
+ 
++		inet_csk_set_unhashed_state(inet_csk(sk), sk->sk_state);
++
+ 		if (rcu_access_pointer(sk->sk_reuseport_cb))
+ 			reuseport_stop_listen_sock(sk);
+ 
+@@ -805,6 +812,7 @@ void inet_unhash(struct sock *sk)
+ 			spin_unlock_bh(lock);
+ 			return;
+ 		}
++		inet_csk_set_unhashed_state(inet_csk(sk), sk->sk_state);
+ 		__sk_nulls_del_node_init_rcu(sk);
+ 		sock_prot_inuse_add(sock_net(sk), sk->sk_prot, -1);
+ 		spin_unlock_bh(lock);
+@@ -1010,6 +1018,9 @@ int __inet_hash_connect(struct inet_timewait_death_row *death_row,
+ 	int step, l3mdev;
+ 	u32 index;
+ 
++	if (unlikely(inet_csk_unhashed_state(inet_csk(sk)) == TCP_LISTEN))
++		return -EINVAL;
++
+ 	if (port) {
+ 		local_bh_disable();
+ 		ret = check_established(death_row, sk, port, NULL);

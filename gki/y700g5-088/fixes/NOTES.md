@@ -1,8 +1,21 @@
 # Notes on the fixed series
 
-109 patches from `android16-6.12-2025-09` (Google's branch with the same KMI, 5) on top of the ROM's
-`1750f757fabe`: 87 security fixes (0001-0087, picked from the commits after 2025-08-14) and 22 against
-stutter (0088-0109). Booted and measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
+119 patches from `android16-6.12-2025-09` (Google's branch with the same KMI, 5) on top of the ROM's
+`1750f757fabe`: 87 security fixes (0001-0087, picked from the commits after 2025-08-14), 22 against
+stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 0001-0109 booted and were
+measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
+
+**0110-0119 have not been built into a kernel, booted or tested yet**: each patched file compiles with the ROM's
+config, no more. Before a release: the full build (config and `vmlinux.symvers` checks), `scripts/qemu_gki_stress.sh`,
+then the tablet, with a USB controller, USB audio and the hotspot.
+
+- 0110 `userfaultfd_move` against swap (CVE-2025-38242), 0111 maple tree preallocation (CVE-2025-38364)
+- 0112 `page_pool` use after free (CVE-2025-38129)
+- 0113 USB HID descriptor (CVE-2025-38103); 0114 USB audio UAC3 (CVE-2025-38249) with 0115, which corrects its
+  size check
+- 0116 forwarded UDP GSO packets (CVE-2025-38124), 0117 IPv4/IPv6 change by BPF (CVE-2025-38192)
+- 0118 TCP listen/connect transitions (CVE-2026-143204) with 0119, its follow-up. Eight days old when taken: look for
+  more follow-ups.
 
 ## Edited by hand
 
@@ -10,11 +23,15 @@ stutter (0088-0109). Booted and measured on the TB323FU on 2026-12-22 (row 114 o
   which this kernel does not have; the hook is left out.
 - 0096 (page leak in the concurrent binder page installation) comes from the 2026-12 branch: the KMI 5
   branch does not have it.
+- 0115 comes from the stable branch (6.12 LTS): the KMI 5 branch has 0114 without it.
+- `include/net/inet_connection_sock.h` (0118): the `ANDROID_KABI_TYPE_STRING` beside the new helpers belongs to a field
+  this kernel does not have; left out. The state is kept in the reserved slot, so the struct and its CRC stay.
 
 ## Goes together
 
 0098-0101 (`MADV_DONTNEED` under the per-VMA lock) must never ship without 0102-0109
 (`mm/pgsize_migration.c`): without them `linker_ctx()` walks the VMA tree without its lock.
+0114 goes with 0115, 0118 with 0119.
 
 ## Read and left out
 
@@ -86,6 +103,93 @@ code built into the Image, and is neither in it nor on a line below.
 - `123bcd8f42b7` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 pidfs: improve multi-threaded exec and premature thread-group leader exit polling)
 - `d40ca27602ea` older than the series and no CVE of its own: stays as the ROM has it (2025-05-29 fuse: Return EPERM rather than ENOSYS from link())
 
+From the CVE list of the second batch (2026-12-22), by reading, not by testing:
+
+- `1d1e1efad1cf` hardware or driver this tablet does not use: CVE-2025-38072 (2025-05-29 libnvdimm/labels: Fix divide error in nd_label_data_init())
+- `28756f22de48` feature off in this config: CVE-2025-38057 (2025-05-29 espintcp: fix skb leaks)
+- `46ba5757a7a4` needs root (BPF, tracing, probes): CVE-2025-38060 (2025-05-29 bpf: copy_verifier_state() should copy 'loop_entry' field)
+- `53f42776e435` Google reverted it on this branch: CVE-2025-38062 (2025-05-29 genirq/msi: Store the IOMMU IOVA directly in msi_desc instead of iommu_cookie)
+- `7caad075acb6` little effect here: CVE-2025-38068 (2025-05-29 crypto: lzo - Fix compression buffer overrun)
+- `9cbca3010202` feature off in this config: CVE-2025-38097 (2025-05-29 espintcp: remove encap socket caching to avoid reference leak)
+- `b55a97d1bd40` little effect here: CVE-2025-38063 (2025-05-29 dm: fix unconditional IO throttle caused by REQ_PREFLUSH)
+- `b730cb109633` hardware or driver this tablet does not use: CVE-2025-38048 (2025-05-29 virtio_ring: Fix data race by tagging event_triggered as racy for KCSAN)
+- `bf85e49aaf3a` feature off in this config: CVE-2025-38078 (2025-05-29 ALSA: pcm: Fix race of buffer access at PCM OSS layer)
+- `e6a46719a236` Google reverted it on this branch: CVE-2025-38040 (2025-05-29 serial: mctrl_gpio: split disable_ms into sync and no_sync APIs)
+- `0c60158ff14d` little effect here: CVE-2025-22122 (2025-06-10 block: fix adding folio to bio)
+- `1e0de7582cec` needs a BPF sockmap, which Android does not set up: CVE-2025-38112 (2025-06-19 net: Fix TOCTOU issue in sk_is_readable())
+- `2bc6dffb4b72` needs root (BPF, tracing, probes): CVE-2025-38280 (2025-06-19 bpf: Avoid __bpf_prog_ret0_warn when jit fails)
+- `31bf7b2b9256` hardware or driver this tablet does not use: CVE-2025-38110 (2025-06-19 net/mdiobus: Fix potential out-of-bounds clause 45 read/write access)
+- `3d25fa2d7f12` needs a BPF sockmap, which Android does not set up: CVE-2025-38165 (2025-06-19 bpf, sockmap: Fix panic when calling skb_linearize)
+- `65115472f741` only with a file system this tablet does not have, or a corrupt one: CVE-2025-38172 (2025-06-19 erofs: avoid using multiple devices with different type)
+- `6bfb154f95d5` little effect here: CVE-2025-38282 (2025-06-19 kernfs: Relax constraint in draining guard)
+- `7bdd712abefb` hardware or driver this tablet does not use: CVE-2025-38268 (2025-06-19 usb: typec: tcpm: move tcpm_queue_vdm_unlocked to asynchronous work)
+- `81d72f9241d8` only when the vendor sets it up wrongly: CVE-2025-38297 (2025-06-19 PM: EM: Fix potential division-by-zero error in em_compute_costs())
+- `9c1ddfeb662b` needs root (mounts, ublk): CVE-2025-38498 (2025-06-19 do_change_type(): refuse to operate on unmounted/not ours mounts)
+- `af8c13f9ee04` io_uring: Android keeps it from apps: CVE-2025-38106 (2025-06-19 io_uring: fix use-after-free of sq->thread in __io_uring_show_fdinfo())
+- `b02d9d273248` hardware or driver this tablet does not use: CVE-2025-38111 (2025-06-19 net/mdiobus: Fix potential out-of-bounds read/write access)
+- `b8df8cb8f7ee` needs root (BPF, tracing, probes): CVE-2025-38267 (2025-06-19 ring-buffer: Do not trigger WARN_ON() due to a commit_overrun)
+- `c98cdf6795a3` needs root (BPF, tracing, probes): CVE-2025-38285 (2025-06-19 bpf: Fix WARN() in get_bpf_raw_tp_regs)
+- `d1bc80da75c7` needs CAP_NET_ADMIN to set up the qdisc: CVE-2025-38115 (2025-06-19 net_sched: sch_sfq: fix a potential crash on gso_skb handling)
+- `ddc654e89ace` hardware or driver this tablet does not use: CVE-2025-38149 (2025-06-19 net: phy: clear phydev->devlink when the link is deleted)
+- `e09c0600beea` needs root (BPF, tracing, probes): CVE-2025-38101 (2025-06-19 ring-buffer: Fix buffer locking in ring_buffer_subbuf_order_set())
+- `e3f6745006dc` needs CAP_NET_ADMIN to set up the qdisc: CVE-2025-38083 (2025-06-19 net_sched: prio: fix a race in prio_tune())
+- `f9c1bdf24615` Google reverted it on this branch: CVE-2025-38141 (2025-06-19 dm: fix dm_blk_report_zones)
+- `0f8df5d6f25a` needs root (mounts, ublk): CVE-2025-38182 (2025-06-27 ublk: santizize the arguments from userspace when adding a device)
+- `22f935bc86bd` needs root (BPF, tracing, probes): CVE-2025-38320 (2025-06-27 arm64/ptrace: Fix stack-out-of-bounds read in regs_get_kernel_stack_nth())
+- `2d834477bbc1` needs root (BPF, tracing, probes): CVE-2025-38202 (2025-06-27 bpf: Check rcu_read_lock_trace_held() in bpf_map_lookup_percpu_elem())
+- `4b3383110b6d` hardware or driver this tablet does not use: CVE-2025-38342 (2025-06-27 software node: Correct a OOB check in software_node_get_reference_args())
+- `5766da2237e5` only with a file system this tablet does not have, or a corrupt one: CVE-2025-38222 (2025-06-27 ext4: inline: fix len overflow in ext4_prepare_inline_data)
+- `92776ca0ccfe` only when the vendor sets it up wrongly: CVE-2025-38419 (2025-06-27 remoteproc: core: Cleanup acquired resources when rproc_handle_resources() fails in rproc_attach())
+- `9cf5b2a3b72c` feature off in this config: CVE-2025-38084 (2025-06-27 mm/hugetlb: unshare page tables during VMA split, not before)
+- `be5f3061a6f9` only with a file system this tablet does not have, or a corrupt one: CVE-2025-38220 (2025-06-27 ext4: only dirty folios when data journaling regular files)
+- `f78b38af3540` only with a file system this tablet does not have, or a corrupt one: CVE-2025-38337 (2025-06-27 jbd2: fix data-race and null-ptr-deref in jbd2_journal_dirty_metadata())
+- `f9b97d466e60` needs CAP_NET_ADMIN to set up the qdisc: CVE-2025-38193 (2025-06-27 net_sched: sch_sfq: reject invalid perturb period)
+- `29d39e0d5f16` hardware or driver this tablet does not use: CVE-2025-38255 (2025-07-06 lib/group_cpus: fix NULL pointer dereference from group_cpus_evenly())
+- `50998b0ae7d9` io_uring: Android keeps it from apps: CVE-2025-40216 (2025-07-06 io_uring/rsrc: don't rely on user vaddr alignment)
+- `880d6538c524` hardware or driver this tablet does not use: CVE-2025-38448 (2025-07-07 UPSTREAM: usb: gadget: u_serial: Fix race condition in TTY wakeup)
+- `a553afd91f55` needs CAP_NET_ADMIN to set up the qdisc: CVE-2025-38350 (2025-07-10 net/sched: Always pass notifications when child class becomes empty)
+- `bf49527089ec` only with a file system this tablet does not have, or a corrupt one: CVE-2025-22123 (2025-06-10 f2fs: fix to avoid accessing uninitialized curseg)
+- `15c0250dae3b` needs a BPF sockmap, which Android does not set up: CVE-2025-38154 (2025-06-19 bpf, sockmap: Avoid using sk_socket after free when sending)
+- `f0023d7a2a86` already in the ROM's kernel: CVE-2025-38333 (2025-06-27 f2fs: fix to bail out in get_new_segment())
+- `f4ef928ca504` only when the vendor sets it up wrongly: CVE-2025-38418 (2025-06-27 remoteproc: core: Release rproc->clean_table after rproc_attach() fails)
+- `53fd75f25b22` io_uring: Android keeps it from apps: CVE-2025-38256 (2025-07-06 io_uring/rsrc: fix folio unpinning)
+- `4265682c29c9` a patch and its own revert: CVE-2025-38279 (2025-07-10 bpf: Do not include stack ptr register in precision backtracking bookkeeping)
+- `c782f98eef14` hardware or driver this tablet does not use: CVE-2025-38404 (2025-07-10 usb: typec: displayport: Fix potential deadlock)
+- `ead91de35d9c` little effect here: CVE-2025-38383 (2025-07-10 mm/vmalloc: fix data race in show_numa_info())
+- `f94c422157f3` little effect here: CVE-2025-38396 (2025-07-10 fs: export anon_inode_make_secure_inode() and fix secretmem LSM bypass)
+- `2e1a9faec5c1` a patch and its own revert: CVE-2025-38279 (2025-07-13 Revert "bpf: Do not include stack ptr register in precision backtracking bookkeeping")
+- `3464a707d137` already in the ROM's kernel (scsi: core: ufs: Fix a hang in the error handler)
+- `55d52af498da` already in the ROM's kernel (arm64/fpsimd: Avoid clobbering kernel FPSIMD state with SMSTOP)
+- `6103f9ba51a5` already in the ROM's kernel (arm64/fpsimd: Discard stale CPU state when handling SME traps)
+- `ee1b421c4698` already in the ROM's kernel (f2fs: fix to do sanity check on sit_bitmap_size)
+- `aaa644e7ffff` already in the ROM's kernel (f2fs: prevent kernel warning due to negative i_nlink from corrupted image)
+- `0fccb6773b1f` already in the ROM's kernel (block: don't use submit_bio_noacct_nocheck in blk_zone_wplug_bio_work)
+- `44a51592ac65` already in the ROM's kernel (f2fs: zone: fix to avoid inconsistence in between SIT and SSA)
+- `b2a2ed8dce8f` already in the ROM's kernel (UPSTREAM: usb: dwc3: gadget: check that event count does not exceed event buffer length)
+- `5035b6dea6fc` the revert of a patch the series does not have (Revert "genirq/msi: Store the IOMMU IOVA directly in msi_desc instead of iommu_cookie")
+- `dd2cdf31a02e` the revert of a patch the series does not have (Revert "serial: mctrl_gpio: split disable_ms into sync and no_sync APIs")
+- `1d7d3adfa49d` the revert of a patch the series does not have (Revert "dm: fix dm_blk_report_zones")
+- `e98290e693bd` needs root (tracing) (tracing/histograms: Verify event_call identity when updating synth_event refcount)
+- `d54c7acd20d2` needs root (tracing) (tracing: Reject incomplete event filter expressions)
+- `2f30ab5f237b` needs root (tracing) (tracing/histograms: Reject non-stacktrace fields for synthetic stacktrace fields)
+- `b552cffa282c` needs root (tracing) (tracing: Set the trace clock before registering the histogram trigger)
+- `cc1a81e1d23b` needs root (tracing) (tracing: Keep the predicate limit separate from program capacity)
+- `fc87b08c25db` needs root (tracing) (ring-buffer: Fix subbuf resize race with ring buffer readers)
+- `8fdffca6e329` KVM guests, not used here (KVM: arm64: Take the SRCU lock for page table walks in fault injection and AT emulation)
+- `b58e38a460c6` KVM guests, not used here (KVM: arm64: Check the untrusted offset in FF-A memory share)
+- `bc921a18b86e` for Arm's own cores, the list has none of Qualcomm's (arm64: errata: Mitigate TLBI errata on various Arm CPUs)
+- `b9e1e77593f9` only with slub_debug (mm: slub: avoid wake up kswapd in set_track_prepare)
+- `8912b139a8d4` zoned storage, which this tablet does not have (f2fs: zone: fix to calculate first_zoned_segno correctly)
+- `ffbbe11577b7` zoned storage, which this tablet does not have (f2fs: zone: introduce first_zoned_segno in f2fs_sb_info)
+- `f945ce7bb150` keeps the CRC of a field this kernel does not have (2025-11-30 ANDROID: GKI: preserve CRC for 'struct inet_connection_sock')
+- `cf69fedbb119` older than the series and no CVE of its own: stays as the ROM has it (2025-07-06 usb: gadget: f_hid: wake up readers on disable/unbind)
+- `4f51fb0d257f` reverted on this branch by `7a5c39c1569e` (2025-06-19 page_pool: Track DMA-mapped pages and unmap them when destroying the pool)
+- `7a5c39c1569e` the revert of a patch the series does not have (2025-07-04 Revert "page_pool: Track DMA-mapped pages and unmap them when destroying the pool")
+- `247b420fea79` reverted on this branch by `2b9efc375267` (2025-05-29 net: page_pool: avoid false positive warning if NAPI was never added)
+- `2b9efc375267` the revert of a patch the series does not have (2025-07-02 Revert "net: page_pool: avoid false positive warning if NAPI was never added")
+- `5eb9c50e0c6d` only for PREEMPT_RT (2025-06-27 net: page_pool: Don't recycle into cache on PREEMPT_RT)
+- `73d01bcbf2aa` for servers with several NUMA nodes (2025-05-29 tcp: bring back NUMA dispersion in inet_ehash_locks_alloc())
+
 ## Tested deeper on 2026-12-22
 
 Two debug kernels for x86_64 VMs (KASAN, lockdep, kmemleak, DEBUG_VM), the ROM's source without and with the
@@ -119,79 +223,12 @@ syzkaller (348,000 programs on this kernel, 263,000 on the ROM's) found nothing 
 
 Not tested: pen, keyboard, controller, USB audio and display output, a night unplugged.
 
-## Next batch: known CVEs older than the first survey
+## Undecided
 
-The survey of 2026-12-22 started at 2025-08-15, but the ROM's kernel also lacks some stable fixes from May to
-August 2025 (code built into the Image). Not added while the 109 are being tried on the tablet. "conflicts" can
-also mean that the ROM has the change in another form.
+Read for the second batch and left for Cam to decide; all but the last apply cleanly.
 
-Google reverted three of them on this branch, do not take them without reading why: `53f42776e435`
-(CVE-2025-38062, by `5035b6dea6fc`), `e6a46719a236` (CVE-2025-38040, by `dd2cdf31a02e`) and `f9c1bdf24615`
-(CVE-2025-38141, by `1d7d3adfa49d`). The first daily check (2026-12-22) also found commits this list lacks;
-they are in the `upstream-gki` issue.
-
-- `1d1e1efad1cf` CVE-2025-38072, applies (2025-05-29 libnvdimm/labels: Fix divide error in nd_label_data_init())
-- `28756f22de48` CVE-2025-38057, applies (2025-05-29 espintcp: fix skb leaks)
-- `46ba5757a7a4` CVE-2025-38060, applies (2025-05-29 bpf: copy_verifier_state() should copy 'loop_entry' field)
-- `53f42776e435` CVE-2025-38062, applies (2025-05-29 genirq/msi: Store the IOMMU IOVA directly in msi_desc instead of iommu_cookie)
-- `7caad075acb6` CVE-2025-38068, applies (2025-05-29 crypto: lzo - Fix compression buffer overrun)
-- `8cafd7266fa0` CVE-2025-38058, applies (2025-05-29 __legitimize_mnt(): check for MNT_SYNC_UMOUNT should be under mount_lock)
-- `9cbca3010202` CVE-2025-38097, applies (2025-05-29 espintcp: remove encap socket caching to avoid reference leak)
-- `b55a97d1bd40` CVE-2025-38063, applies (2025-05-29 dm: fix unconditional IO throttle caused by REQ_PREFLUSH)
-- `b730cb109633` CVE-2025-38048, applies (2025-05-29 virtio_ring: Fix data race by tagging event_triggered as racy for KCSAN)
-- `bf85e49aaf3a` CVE-2025-38078, applies (2025-05-29 ALSA: pcm: Fix race of buffer access at PCM OSS layer)
-- `e6a46719a236` CVE-2025-38040, applies (2025-05-29 serial: mctrl_gpio: split disable_ms into sync and no_sync APIs)
-- `0c60158ff14d` CVE-2025-22122, applies (2025-06-10 block: fix adding folio to bio)
-- `1e0de7582cec` CVE-2025-38112, applies (2025-06-19 net: Fix TOCTOU issue in sk_is_readable())
-- `2bc6dffb4b72` CVE-2025-38280, applies (2025-06-19 bpf: Avoid __bpf_prog_ret0_warn when jit fails)
-- `31bf7b2b9256` CVE-2025-38110, applies (2025-06-19 net/mdiobus: Fix potential out-of-bounds clause 45 read/write access)
-- `3d25fa2d7f12` CVE-2025-38165, applies (2025-06-19 bpf, sockmap: Fix panic when calling skb_linearize)
-- `65115472f741` CVE-2025-38172, applies (2025-06-19 erofs: avoid using multiple devices with different type)
-- `6bfb154f95d5` CVE-2025-38282, applies (2025-06-19 kernfs: Relax constraint in draining guard)
-- `74388368927e` CVE-2025-38103, applies (2025-06-19 HID: usbhid: Eliminate recurrent out-of-bounds bug in usbhid_parse())
-- `7bdd712abefb` CVE-2025-38268, applies (2025-06-19 usb: typec: tcpm: move tcpm_queue_vdm_unlocked to asynchronous work)
-- `81d72f9241d8` CVE-2025-38297, applies (2025-06-19 PM: EM: Fix potential division-by-zero error in em_compute_costs())
-- `9c1ddfeb662b` CVE-2025-38498, applies (2025-06-19 do_change_type(): refuse to operate on unmounted/not ours mounts)
-- `af8c13f9ee04` CVE-2025-38106, applies (2025-06-19 io_uring: fix use-after-free of sq->thread in __io_uring_show_fdinfo())
-- `b02d9d273248` CVE-2025-38111, applies (2025-06-19 net/mdiobus: Fix potential out-of-bounds read/write access)
-- `b8df8cb8f7ee` CVE-2025-38267, applies (2025-06-19 ring-buffer: Do not trigger WARN_ON() due to a commit_overrun)
-- `c98cdf6795a3` CVE-2025-38285, applies (2025-06-19 bpf: Fix WARN() in get_bpf_raw_tp_regs)
-- `d1bc80da75c7` CVE-2025-38115, applies (2025-06-19 net_sched: sch_sfq: fix a potential crash on gso_skb handling)
-- `ddc654e89ace` CVE-2025-38149, applies (2025-06-19 net: phy: clear phydev->devlink when the link is deleted)
-- `e09c0600beea` CVE-2025-38101, applies (2025-06-19 ring-buffer: Fix buffer locking in ring_buffer_subbuf_order_set())
-- `e3f6745006dc` CVE-2025-38083, applies (2025-06-19 net_sched: prio: fix a race in prio_tune())
-- `e869a85acc2e` CVE-2025-38129, applies (2025-06-19 page_pool: Fix use-after-free in page_pool_recycle_in_ring)
-- `f9c1bdf24615` CVE-2025-38141, applies (2025-06-19 dm: fix dm_blk_report_zones)
-- `0f8df5d6f25a` CVE-2025-38182, applies (2025-06-27 ublk: santizize the arguments from userspace when adding a device)
-- `22f935bc86bd` CVE-2025-38320, applies (2025-06-27 arm64/ptrace: Fix stack-out-of-bounds read in regs_get_kernel_stack_nth())
-- `2d834477bbc1` CVE-2025-38202, applies (2025-06-27 bpf: Check rcu_read_lock_trace_held() in bpf_map_lookup_percpu_elem())
-- `456019adaa2f` CVE-2025-38424, applies (2025-06-27 perf: Fix sample vs do_exit())
-- `4b3383110b6d` CVE-2025-38342, applies (2025-06-27 software node: Correct a OOB check in software_node_get_reference_args())
-- `5766da2237e5` CVE-2025-38222, applies (2025-06-27 ext4: inline: fix len overflow in ext4_prepare_inline_data)
-- `92776ca0ccfe` CVE-2025-38419, applies (2025-06-27 remoteproc: core: Cleanup acquired resources when rproc_handle_resources() fails in rproc_attach())
-- `9cf5b2a3b72c` CVE-2025-38084, applies (2025-06-27 mm/hugetlb: unshare page tables during VMA split, not before)
-- `be5f3061a6f9` CVE-2025-38220, applies (2025-06-27 ext4: only dirty folios when data journaling regular files)
-- `f78b38af3540` CVE-2025-38337, applies (2025-06-27 jbd2: fix data-race and null-ptr-deref in jbd2_journal_dirty_metadata())
-- `f9b97d466e60` CVE-2025-38193, applies (2025-06-27 net_sched: sch_sfq: reject invalid perturb period)
-- `0ee87c2814de` CVE-2025-38249, applies (2025-07-06 ALSA: usb-audio: Fix out-of-bounds read in snd_usb_get_audioformat_uac3())
-- `29d39e0d5f16` CVE-2025-38255, applies (2025-07-06 lib/group_cpus: fix NULL pointer dereference from group_cpus_evenly())
-- `50998b0ae7d9` CVE-2025-40216, applies (2025-07-06 io_uring/rsrc: don't rely on user vaddr alignment)
-- `a4f182ffa30c` CVE-2025-38253, applies (2025-07-06 HID: wacom: fix crash in wacom_aes_battery_handler())
-- `cf95f8426f88` CVE-2025-38364, applies (2025-07-06 maple_tree: fix MA_STATE_PREALLOC flag in mas_preallocate())
-- `880d6538c524` CVE-2025-38448, applies (2025-07-07 UPSTREAM: usb: gadget: u_serial: Fix race condition in TTY wakeup)
-- `4c443046d8c9` CVE-2025-38242, applies (2025-07-10 mm: userfaultfd: fix race of userfaultfd_move and swap cache)
-- `5581e694d3a1` CVE-2025-38391, applies (2025-07-10 usb: typec: altmodes/displayport: do not index invalid pin_assignments)
-- `a553afd91f55` CVE-2025-38350, applies (2025-07-10 net/sched: Always pass notifications when child class becomes empty)
-- `bf49527089ec` CVE-2025-22123, conflicts (2025-06-10 f2fs: fix to avoid accessing uninitialized curseg)
-- `15c0250dae3b` CVE-2025-38154, conflicts (2025-06-19 bpf, sockmap: Avoid using sk_socket after free when sending)
-- `4399f59a9467` CVE-2025-38124, conflicts (2025-06-19 net: fix udp gso skb_segment after pull from frag_list)
-- `2a3ad42a57b4` CVE-2025-38192, conflicts (2025-06-27 net: clear the dst when changing skb protocol)
-- `f0023d7a2a86` CVE-2025-38333, conflicts (2025-06-27 f2fs: fix to bail out in get_new_segment())
-- `f4ef928ca504` CVE-2025-38418, conflicts (2025-06-27 remoteproc: core: Release rproc->clean_table after rproc_attach() fails)
-- `53fd75f25b22` CVE-2025-38256, conflicts (2025-07-06 io_uring/rsrc: fix folio unpinning)
-- `4265682c29c9` CVE-2025-38279, conflicts (2025-07-10 bpf: Do not include stack ptr register in precision backtracking bookkeeping)
-- `c782f98eef14` CVE-2025-38404, conflicts (2025-07-10 usb: typec: displayport: Fix potential deadlock)
-- `ead91de35d9c` CVE-2025-38383, conflicts (2025-07-10 mm/vmalloc: fix data race in show_numa_info())
-- `f94c422157f3` CVE-2025-38396, conflicts (2025-07-10 fs: export anon_inode_make_secure_inode() and fix secretmem LSM bypass)
-- `2e1a9faec5c1` CVE-2025-38279, conflicts (2025-07-13 Revert "bpf: Do not include stack ptr register in precision backtracking bookkeeping")
-- `d877b20082cd` CVE-2025-38496, conflicts (2025-07-16 UPSTREAM: dm-bufio: fix sched in atomic context)
+- `a4f182ffa30c` CVE-2025-38253, tiny, only for Wacom USB devices (2025-07-06 HID: wacom: fix crash in wacom_aes_battery_handler())
+- `5581e694d3a1` CVE-2025-38391, tiny, only with a dock that names a pin assignment that does not exist (2025-07-10 usb: typec: altmodes/displayport: do not index invalid pin_assignments)
+- `456019adaa2f` CVE-2025-38424, a crash while profiling an app that exits; moves a call in do_exit() (2025-06-27 perf: Fix sample vs do_exit())
+- `8cafd7266fa0` CVE-2025-38058, a narrow race with umount (2025-05-29 __legitimize_mnt(): check for MNT_SYNC_UMOUNT should be under mount_lock)
+- `d877b20082cd` CVE-2025-38496, matters only if the ROM's dm-verity runs with try_verify_in_tasklet (look at `dmctl table` on the tablet); needs a hand edit (2025-07-16 UPSTREAM: dm-bufio: fix sched in atomic context)

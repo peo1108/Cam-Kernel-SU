@@ -3,8 +3,9 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.8 - 2026-12-19
-- GKI Y700 Gen5 và Y900: cài được trên mọi ROM dùng chung kernel gốc, ví dụ ZUXOS 2.0.12.043; rule ẩn root v51 theo Duck Detector bản 21/12
+- Y700 Gen5: thêm bản GKI Vá lỗi (thử nghiệm) với các bản vá bảo mật và chống khựng của Google; GKI Y700 Gen5 và Y900 cài được trên mọi ROM dùng chung kernel gốc, ví dụ ZUXOS 2.0.12.043; rule ẩn root v51 theo Duck Detector bản 21/12
 ### Thay đổi
+- GKI (Y700 Gen5, thử nghiệm): thêm bản Vá lỗi bên cạnh bản Thường. Bản Thường vẫn là kernel gốc của ROM, giữ nguyên. Bản Vá lỗi là cùng kernel đó, thêm 109 bản vá Google ra sau kernel của ROM: phần lớn là vá bảo mật, còn lại giảm khựng khi app trả bộ nhớ. FPS trung bình không đổi. Chọn ở trang Cài đặt → GKI → Bản GKI, cả ba cách cài đều theo lựa chọn này; đổi qua lại không cần gỡ GKI. Chỉ hiện khi bật Nhận bản thử nghiệm. App chỉ nhắc cập nhật cho đúng bản máy đang chạy
 - GKI (Y700 Gen5, Y900): trước đây chỉ cài được trên đúng các ROM có trong danh sách, nên máy chạy ZUXOS 2.0.12.043 bị báo chưa có kernel dù dùng cùng kernel với 088. Nay app nhận theo kernel gốc: lúc cài, Cam so kernel trong boot của máy từng byte với kernel gốc, đúng mới ghi, khác thì từ chối và không ghi gì. Vá file boot.img hoặc link ROM cũng nhận như vậy. Trên ROM không có trong danh sách, mục Gỡ LKM khỏi init_boot không hiện
 - GKI: sau khi cập nhật ROM, cài lại GKI không còn bị từ chối vì bản boot gốc đã giữ là của ROM cũ
 - Trang Cài đặt: khi chưa có kernel GKI, app ghi rõ máy đang chạy ROM nào, kernel nào. Tài khoản chưa được mở bản Cam có GKI thì có câu báo riêng, không còn báo nhầm là do ROM

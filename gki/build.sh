@@ -110,7 +110,8 @@ for i in 1 2 3 4; do
   echo "repo sync failed, retry $i"; sleep 20
 done
 # undo what an earlier build changed, so --no-ksu really builds Google's tree
-git -C common update-index --no-assume-unchanged drivers/Makefile
+# show again what the build before hid (drivers/Makefile, the files a fixes series touches)
+git -C common ls-files -v | sed -n 's/^h //p' | git -C common update-index --no-assume-unchanged --stdin
 git -C common checkout -q -- . && git -C common clean -qfd
 echo "common at $(git -C common rev-parse --short=12 HEAD)"
 [ "$SYNC_ONLY" = 1 ] && exit 0
@@ -162,7 +163,7 @@ if [ "$FIXED" = 1 ]; then
   done
   # hidden from git like drivers/Makefile: the release string must not end in -dirty
   git -C common diff --name-only | (cd common && xargs git update-index --assume-unchanged --)
-  echo "$(ls "$FIXES/$FIXES_DIR"/*.patch | wc -l) patches applied"
+  echo "$(find "$FIXES/$FIXES_DIR" -name '*.patch' | wc -l) patches applied"
 fi
 
 log "build (jobs $JOBS)"

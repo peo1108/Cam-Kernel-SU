@@ -124,7 +124,7 @@ jobs:
       - name: Collect GKI kernels
         run: |
           mkdir -p gki
-          mv gki-*/gki-* gki/
+          mv gki-*/gki* gki/
 
       - name: Display structure of downloaded files
         run: ls -R
@@ -140,4 +140,4 @@ jobs:
             lkm/lkm-*_camsu.ko
             camd/camd-*
             caminit/*
-            gki/gki-*
+            gki/gki*

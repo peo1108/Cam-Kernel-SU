@@ -57,5 +57,42 @@ class TargetsTest(unittest.TestCase):
                                     f"sha256 {t['stock_init_boot_sha256']}"], t["id"])
 
 
+class FixesTest(unittest.TestCase):
+    """The patch series of the fixed variant (gki/build.sh --fixed)."""
+
+    def series(self):
+        for t in TARGETS:
+            if "fixes" in t:
+                folder = os.path.join(HERE, "..", t["fixes"]["dir"])
+                names = sorted(n for n in os.listdir(folder) if n.endswith(".patch"))
+                yield t, [(n, open(os.path.join(folder, n), "rb").read()) for n in names]
+
+    def test_the_y700_has_a_series(self):
+        self.assertEqual([t["id"] for t, _ in self.series()], ["y700g5-088"])
+
+    def test_fixes_dir_has_a_numbered_series(self):
+        for t, patches in self.series():
+            self.assertEqual([n[:5] for n, _ in patches],
+                             [f"{i:04d}-" for i in range(1, len(patches) + 1)], t["id"])
+
+    def test_every_patch_names_its_origin(self):
+        for _, patches in self.series():
+            for name, data in patches:
+                self.assertRegex(data, rb"\(cherry picked from commit [0-9a-f]{40}\)", name)
+
+    def test_patches_have_no_carriage_return(self):
+        # a checkout that turns LF into CRLF breaks git apply (.gitattributes keeps it from that)
+        for _, patches in self.series():
+            for name, data in patches:
+                self.assertNotIn(b"\r\n", data, name)
+
+    def test_shared_targets_do_not_repeat_fixes(self):
+        for t in TARGETS:
+            if "same_kernel_as" in t:
+                self.assertNotIn("fixes", t, t["id"])
+            if "fixes" in t:
+                self.assertIsInstance(t["fixes"]["beta"], bool, t["id"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,66 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Christian Brauner <brauner@kernel.org>
+Date: Fri, 24 Apr 2026 00:23:18 +0200
+Subject: [PATCH 030/109] UPSTREAM: eventpoll: drop vestigial __ prefix from
+ ep_remove_{file,epi}()
+
+With __ep_remove() gone, the double-underscore on __ep_remove_file()
+and __ep_remove_epi() no longer contrasts with a __-less parent and
+just reads as noise. Rename both to ep_remove_file() and
+ep_remove_epi(). No functional change.
+
+Bug: 509838226
+Signed-off-by: Christian Brauner (Amutable) <brauner@kernel.org>
+(cherry picked from commit 0feaf644f7180c4a91b6b405a881afbfd958f1cf)
+Signed-off-by: Lee Jones <joneslee@google.com>
+Change-Id: I3325cc2cf18004d51d97546c75c9c758cddc9f19
+(cherry picked from commit cdf4b47a5e0f1dcd921dd14c830aac8f67906b6e)
+---
+ fs/eventpoll.c | 12 ++++++------
+ 1 file changed, 6 insertions(+), 6 deletions(-)
+
+diff --git a/fs/eventpoll.c b/fs/eventpoll.c
+index d348a08252a5..a84fc6e5159f 100644
+--- a/fs/eventpoll.c
++++ b/fs/eventpoll.c
+@@ -796,7 +796,7 @@ static void ep_free(struct eventpoll *ep)
+  * Called with &file->f_lock held,
+  * returns with it released
+  */
+-static void __ep_remove_file(struct eventpoll *ep, struct epitem *epi,
++static void ep_remove_file(struct eventpoll *ep, struct epitem *epi,
+ 			     struct file *file)
+ {
+ 	struct epitems_head *to_free = NULL;
+@@ -820,7 +820,7 @@ static void __ep_remove_file(struct eventpoll *ep, struct epitem *epi,
+ 	free_ephead(to_free);
+ }
+ 
+-static bool __ep_remove_epi(struct eventpoll *ep, struct epitem *epi)
++static bool ep_remove_epi(struct eventpoll *ep, struct epitem *epi)
+ {
+ 	lockdep_assert_held(&ep->mtx);
+ 
+@@ -866,9 +866,9 @@ static void ep_remove_safe(struct eventpoll *ep, struct epitem *epi)
+ 		spin_unlock(&file->f_lock);
+ 		return;
+ 	}
+-	__ep_remove_file(ep, epi, file);
++	ep_remove_file(ep, epi, file);
+ 
+-	if (__ep_remove_epi(ep, epi))
++	if (ep_remove_epi(ep, epi))
+ 		WARN_ON_ONCE(ep_refcount_dec_and_test(ep));
+ }
+ 
+@@ -1113,8 +1113,8 @@ void eventpoll_release_file(struct file *file)
+ 		ep_unregister_pollwait(ep, epi);
+ 
+ 		spin_lock(&file->f_lock);
+-		__ep_remove_file(ep, epi, file);
+-		dispose = __ep_remove_epi(ep, epi);
++		ep_remove_file(ep, epi, file);
++		dispose = ep_remove_epi(ep, epi);
+ 
+ 		mutex_unlock(&ep->mtx);
+ 

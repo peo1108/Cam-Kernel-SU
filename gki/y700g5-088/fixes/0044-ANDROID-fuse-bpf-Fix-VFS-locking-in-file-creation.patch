@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sandeep Dhavale <dhavale@google.com>
+Date: Wed, 27 May 2026 19:05:17 -0700
+Subject: [PATCH 044/109] ANDROID: fuse-bpf: Fix VFS locking in file creation
+
+fuse-bpf drops the parent directory's write lock (i_rwsem) before
+calling vfs_create() inside the fuse_create_open_backing function.
+
+This violates standard VFS locking rules. It causes the backing
+filesystem to instantiate the file without properly hashing the
+dentry, which can lead to immediate invalidations or race
+conditions.
+
+Fixed by keeping the parent directory locked until after vfs_create()
+completes.
+
+Bug: 498773402
+Bug: 508702611
+
+Signed-off-by: Sandeep Dhavale <dhavale@google.com>
+Change-Id: Ied300398c7d077e6514afa9f1b9436d83ecb0bde
+(cherry picked from commit a1ffef555bfc72b168fb7a2f235b560fbcbdf15a)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 2fb0d7edf64f13b04a7efb1aeed24415402158a9)
+---
+ fs/fuse/backing.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/fs/fuse/backing.c b/fs/fuse/backing.c
+index 4b6cc717956e..d53ac6aae6c9 100644
+--- a/fs/fuse/backing.c
++++ b/fs/fuse/backing.c
+@@ -244,18 +244,21 @@ int fuse_create_open_backing(
+ 	backing_dentry = lookup_one_len(fa->in_args[1].value,
+ 					dir_fuse_dentry->backing_path.dentry,
+ 					strlen(fa->in_args[1].value));
+-	inode_unlock(dir_fuse_inode->backing_inode);
+ 
+-	if (IS_ERR(backing_dentry))
++	if (IS_ERR(backing_dentry)) {
++		inode_unlock(dir_fuse_inode->backing_inode);
+ 		return PTR_ERR(backing_dentry);
++	}
+ 
+ 	if (d_really_is_positive(backing_dentry)) {
++		inode_unlock(dir_fuse_inode->backing_inode);
+ 		err = -EIO;
+ 		goto out;
+ 	}
+ 
+ 	err = vfs_create(&nop_mnt_idmap, dir_fuse_inode->backing_inode,
+ 			 backing_dentry, fci->mode, true);
++	inode_unlock(dir_fuse_inode->backing_inode);
+ 	if (err)
+ 		goto out;
+ 

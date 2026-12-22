@@ -1,0 +1,230 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Lee Jones <joneslee@google.com>
+Date: Thu, 25 Jun 2026 11:59:55 +0100
+Subject: [PATCH 025/109] ANDROID: Fix ABI issues related to changed
+ hid_report_raw_event()
+
+Upstream recently started passing the original buffer size through
+hid_report_raw_event() in order to fix a few recently reported
+vulnerabilities.  These issues also affect Android so we need this
+change.  However, since it changes the function signature which breaks
+ABI, we need to provide a wrapper.
+
+Bug: 483018448
+Signed-off-by: Lee Jones <joneslee@google.com>
+Change-Id: I2c50f89815a713391a6ae9510601a3a0ebfc4d5e
+(cherry picked from commit 645d9a2808286130997a39caaddfdc23bddf0b01)
+(cherry picked from commit 663e9bb6cae3f0a070521ec7710b7c48a4bf339b)
+---
+ drivers/hid/hid-core.c                            | 13 ++++++++++---
+ drivers/hid/hid-gfrm.c                            |  8 ++++----
+ drivers/hid/hid-logitech-hidpp.c                  |  4 ++--
+ drivers/hid/hid-multitouch.c                      |  4 ++--
+ drivers/hid/hid-primax.c                          |  2 +-
+ drivers/hid/hid-vivaldi-common.c                  |  4 ++--
+ drivers/hid/wacom_sys.c                           |  8 ++++----
+ drivers/staging/greybus/hid.c                     |  4 ++--
+ drivers/usb/gadget/function/android_f_accessory.c |  2 +-
+ include/linux/hid.h                               |  6 ++++--
+ 10 files changed, 32 insertions(+), 23 deletions(-)
+
+diff --git a/drivers/hid/hid-core.c b/drivers/hid/hid-core.c
+index 5bfeef7f569b..d3d68ef4d48c 100644
+--- a/drivers/hid/hid-core.c
++++ b/drivers/hid/hid-core.c
+@@ -1994,8 +1994,8 @@ int __hid_request(struct hid_device *hid, struct hid_report *report,
+ }
+ EXPORT_SYMBOL_GPL(__hid_request);
+ 
+-int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data,
+-			 size_t bufsize, u32 size, int interrupt)
++int __hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data,
++			   size_t bufsize, u32 size, int interrupt)
+ {
+ 	struct hid_report_enum *report_enum = hid->report_enum + type;
+ 	struct hid_report *report;
+@@ -2064,6 +2064,13 @@ int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *
+ 
+ 	return ret;
+ }
++EXPORT_SYMBOL_GPL(__hid_report_raw_event);
++
++int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data, u32 size,
++			 int interrupt)
++{
++	return __hid_report_raw_event(hid, type, data, size, size, interrupt);
++}
+ EXPORT_SYMBOL_GPL(hid_report_raw_event);
+ 
+ 
+@@ -2124,7 +2131,7 @@ static int __hid_input_report(struct hid_device *hid, enum hid_report_type type,
+ 			goto unlock;
+ 	}
+ 
+-	ret = hid_report_raw_event(hid, type, data, bufsize, size, interrupt);
++	ret = __hid_report_raw_event(hid, type, data, bufsize, size, interrupt);
+ 
+ unlock:
+ 	if (!lock_already_taken)
+diff --git a/drivers/hid/hid-gfrm.c b/drivers/hid/hid-gfrm.c
+index d2a56bf92b41..326ae2805925 100644
+--- a/drivers/hid/hid-gfrm.c
++++ b/drivers/hid/hid-gfrm.c
+@@ -65,16 +65,16 @@ static int gfrm_raw_event(struct hid_device *hdev, struct hid_report *report,
+ 	 */
+ 	switch (data[1]) {
+ 	case GFRM100_SEARCH_KEY_DOWN:
+-		ret = hid_report_raw_event(hdev, HID_INPUT_REPORT, search_key_dn,
+-					   sizeof(search_key_dn), sizeof(search_key_dn), 1);
++		ret = __hid_report_raw_event(hdev, HID_INPUT_REPORT, search_key_dn,
++					     sizeof(search_key_dn), sizeof(search_key_dn), 1);
+ 		break;
+ 
+ 	case GFRM100_SEARCH_KEY_AUDIO_DATA:
+ 		break;
+ 
+ 	case GFRM100_SEARCH_KEY_UP:
+-		ret = hid_report_raw_event(hdev, HID_INPUT_REPORT, search_key_up,
+-					   sizeof(search_key_up), sizeof(search_key_up), 1);
++		ret = __hid_report_raw_event(hdev, HID_INPUT_REPORT, search_key_up,
++					     sizeof(search_key_up), sizeof(search_key_up), 1);
+ 		break;
+ 
+ 	default:
+diff --git a/drivers/hid/hid-logitech-hidpp.c b/drivers/hid/hid-logitech-hidpp.c
+index 882ac915ccb2..6a92ad9c4f90 100644
+--- a/drivers/hid/hid-logitech-hidpp.c
++++ b/drivers/hid/hid-logitech-hidpp.c
+@@ -3683,8 +3683,8 @@ static int hidpp10_consumer_keys_raw_event(struct hidpp_device *hidpp,
+ 	consumer_report[0] = 0x03;
+ 	memcpy(&consumer_report[1], &data[3], 4);
+ 	/* We are called from atomic context */
+-	hid_report_raw_event(hidpp->hid_dev, HID_INPUT_REPORT,
+-			     consumer_report, sizeof(consumer_report), 5, 1);
++	__hid_report_raw_event(hidpp->hid_dev, HID_INPUT_REPORT,
++			       consumer_report, sizeof(consumer_report), 5, 1);
+ 
+ 	return 1;
+ }
+diff --git a/drivers/hid/hid-multitouch.c b/drivers/hid/hid-multitouch.c
+index db6e13c31315..a5ba4039b563 100644
+--- a/drivers/hid/hid-multitouch.c
++++ b/drivers/hid/hid-multitouch.c
+@@ -473,8 +473,8 @@ static void mt_get_feature(struct hid_device *hdev, struct hid_report *report)
+ 		dev_warn(&hdev->dev, "failed to fetch feature %d\n",
+ 			 report->id);
+ 	} else {
+-		ret = hid_report_raw_event(hdev, HID_FEATURE_REPORT, buf,
+-					   size, size, 0);
++		ret = __hid_report_raw_event(hdev, HID_FEATURE_REPORT, buf,
++					     size, size, 0);
+ 		if (ret)
+ 			dev_warn(&hdev->dev, "failed to report feature\n");
+ 	}
+diff --git a/drivers/hid/hid-primax.c b/drivers/hid/hid-primax.c
+index 8db054280afb..310a6e27924d 100644
+--- a/drivers/hid/hid-primax.c
++++ b/drivers/hid/hid-primax.c
+@@ -44,7 +44,7 @@ static int px_raw_event(struct hid_device *hid, struct hid_report *report,
+ 			data[0] |= (1 << (data[idx] - 0xE0));
+ 			data[idx] = 0;
+ 		}
+-		hid_report_raw_event(hid, HID_INPUT_REPORT, data, size, size, 0);
++		__hid_report_raw_event(hid, HID_INPUT_REPORT, data, size, size, 0);
+ 		return 1;
+ 
+ 	default:	/* unknown report */
+diff --git a/drivers/hid/hid-vivaldi-common.c b/drivers/hid/hid-vivaldi-common.c
+index b12bb5cc091a..c3c9fe9e697b 100644
+--- a/drivers/hid/hid-vivaldi-common.c
++++ b/drivers/hid/hid-vivaldi-common.c
+@@ -84,8 +84,8 @@ void vivaldi_feature_mapping(struct hid_device *hdev,
+ 		report_len--;
+ 	}
+ 
+-	ret = hid_report_raw_event(hdev, HID_FEATURE_REPORT, report_data,
+-				   report_len, report_len, 0);
++	ret = __hid_report_raw_event(hdev, HID_FEATURE_REPORT, report_data,
++				     report_len, report_len, 0);
+ 	if (ret) {
+ 		dev_warn(&hdev->dev, "failed to report feature %d\n",
+ 			 field->report->id);
+diff --git a/drivers/hid/wacom_sys.c b/drivers/hid/wacom_sys.c
+index 5dd76e0b334e..c1e7a274df5d 100644
+--- a/drivers/hid/wacom_sys.c
++++ b/drivers/hid/wacom_sys.c
+@@ -74,7 +74,7 @@ static void wacom_wac_queue_flush(struct hid_device *hdev,
+ 		int err;
+ 
+ 		size = kfifo_out(fifo, buf, sizeof(buf));
+-		err = hid_report_raw_event(hdev, HID_INPUT_REPORT, buf, size, size, false);
++		err = __hid_report_raw_event(hdev, HID_INPUT_REPORT, buf, size, size, false);
+ 		if (err) {
+ 			hid_warn(hdev, "%s: unable to flush event due to error %d\n",
+ 				 __func__, err);
+@@ -318,7 +318,7 @@ static void wacom_feature_mapping(struct hid_device *hdev,
+ 			ret = wacom_get_report(hdev, HID_FEATURE_REPORT,
+ 					       data, n, WAC_CMD_RETRIES);
+ 			if (ret == n && features->type == HID_GENERIC) {
+-				ret = hid_report_raw_event(hdev,
++				ret = __hid_report_raw_event(hdev,
+ 					HID_FEATURE_REPORT, data, n, n, 0);
+ 			} else if (ret == 2 && features->type != HID_GENERIC) {
+ 				features->touch_max = data[1];
+@@ -380,8 +380,8 @@ static void wacom_feature_mapping(struct hid_device *hdev,
+ 		ret = wacom_get_report(hdev, HID_FEATURE_REPORT,
+ 					data, n, WAC_CMD_RETRIES);
+ 		if (ret == n) {
+-			ret = hid_report_raw_event(hdev, HID_FEATURE_REPORT,
+-						   data, n, n, 0);
++			ret = __hid_report_raw_event(hdev, HID_FEATURE_REPORT,
++						     data, n, n, 0);
+ 		} else {
+ 			hid_warn(hdev, "%s: could not retrieve sensor offsets\n",
+ 				 __func__);
+diff --git a/drivers/staging/greybus/hid.c b/drivers/staging/greybus/hid.c
+index afa78c96ede8..092136f5c28f 100644
+--- a/drivers/staging/greybus/hid.c
++++ b/drivers/staging/greybus/hid.c
+@@ -199,9 +199,9 @@ static void gb_hid_init_report(struct gb_hid *ghid, struct hid_report *report)
+ 	/*
+ 	 * hid->driver_lock is held as we are in probe function,
+ 	 * we just need to setup the input fields, so using
+-	 * hid_report_raw_event is safe.
++	 * __hid_report_raw_event is safe.
+ 	 */
+-	hid_report_raw_event(ghid->hid, report->type, ghid->inbuf, ghid->bufsize, size, 1);
++	__hid_report_raw_event(ghid->hid, report->type, ghid->inbuf, ghid->bufsize, size, 1);
+ }
+ 
+ static void gb_hid_init_reports(struct gb_hid *ghid)
+diff --git a/drivers/usb/gadget/function/android_f_accessory.c b/drivers/usb/gadget/function/android_f_accessory.c
+index 5af9dcb71410..9b411fac2988 100644
+--- a/drivers/usb/gadget/function/android_f_accessory.c
++++ b/drivers/usb/gadget/function/android_f_accessory.c
+@@ -499,7 +499,7 @@ static void acc_complete_send_hid_event(struct usb_ep *ep,
+ 		return;
+ 	}
+ 
+-	hid_report_raw_event(hid->hid, HID_INPUT_REPORT, req->buf, length, length, 1);
++	__hid_report_raw_event(hid->hid, HID_INPUT_REPORT, req->buf, length, length, 1);
+ }
+ 
+ static int acc_hid_parse(struct hid_device *hid)
+diff --git a/include/linux/hid.h b/include/linux/hid.h
+index 39cf8d8e2548..2084b04f5cb7 100644
+--- a/include/linux/hid.h
++++ b/include/linux/hid.h
+@@ -1229,8 +1229,10 @@ static inline u32 hid_report_len(struct hid_report *report)
+ 	return DIV_ROUND_UP(report->size, 8) + (report->id > 0);
+ }
+ 
+-int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data,
+-			 size_t bufsize, u32 size, int interrupt);
++int hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data, u32 size,
++			 int interrupt);
++int __hid_report_raw_event(struct hid_device *hid, enum hid_report_type type, u8 *data,
++			   size_t bufsize, u32 size, int interrupt);
+ 
+ /* HID quirks API */
+ unsigned long hid_lookup_quirk(const struct hid_device *hdev);

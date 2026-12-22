@@ -9,7 +9,9 @@
     "same_kernel_as: this ROM's boot partition holds exactly that target's stock kernel, so",
     "build.sh <that target> writes this ROM's files too (one kernel build, one CI job).",
     "A ROM that is not listed still takes a kernel built from its stock kernel: camd compares",
-    "stock_kernel_sha256 with the kernel in its boot partition. Listing it adds remove-lkm."
+    "stock_kernel_sha256 with the kernel in its boot partition. Listing it adds remove-lkm.",
+    "fixes: patches from Google's later branch for the second variant (build.sh --fixed), applied in",
+    "name order; beta: the Manager offers it only with beta updates on."
   ],
   "targets": [
     {
@@ -17,6 +19,7 @@
       "model": "TB323FU",
       "rom": "2.0.12.088",
       "manifest": "gki/y700g5-088/manifest.xml",
+      "fixes": { "dir": "gki/y700g5-088/fixes", "beta": true },
       "manifest_branch": "common-android16-6.12-2025-07",
       "google_bid": "13938768",
       "build_timestamp": "Thu Aug 14 19:19:26 UTC 2025",

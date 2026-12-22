@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alice Ryhl <aliceryhl@google.com>
+Date: Mon, 12 Oct 2026 10:24:38 +0000
+Subject: [PATCH 056/109] ANDROID: ashmem: decrement LRU_COUNT when purging
+ ranges
+
+When free_lru() pops a range off lru_list, it subsequently calls
+remove_lru() to decrement LRU_COUNT. However, remove_lru() only
+decrements LRU_COUNT if the range is still in lru_list, which is false
+after pop_back(), causing LRU_COUNT to never be decremented when ranges
+are purged. Thus, decrement LRU_COUNT directly in free_lru() instead of
+calling remove_lru().
+
+Bug: 543723016
+Fixes: c843dcd0861c ("ANDROID: ashmem_rust: add memory shrinker")
+Change-Id: I6eea0f8d68d20ae259d9b94237070ebe8acd8ebf
+Signed-off-by: Alice Ryhl <aliceryhl@google.com>
+(cherry picked from commit 9dd8cf331e6146a2110dcfe7e701a083dfbe6811)
+Signed-off-by: Alice Ryhl <aliceryhl@google.com>
+(cherry picked from commit 27f23a37c940c9750cfaebcdaca824ec739e6407)
+---
+ drivers/staging/android/ashmem_range.rs | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/staging/android/ashmem_range.rs b/drivers/staging/android/ashmem_range.rs
+index 20535b82ff55..30ccdc1d6f6a 100644
+--- a/drivers/staging/android/ashmem_range.rs
++++ b/drivers/staging/android/ashmem_range.rs
+@@ -395,9 +395,13 @@ pub(crate) fn free_lru(&mut self, stop_after: usize) -> usize {
+         while let Some(range) = self.lru_list.pop_back() {
+             let start = range.pgstart(self) * PAGE_SIZE;
+             let end = (range.pgend(self) + 1) * PAGE_SIZE;
++            let size = range.size(self);
+             range.set_purged(self);
+-            self.remove_lru(&range);
+-            freed += range.size(self);
++            freed += size;
++
++            let mut lru_count = LRU_COUNT.load(Ordering::Relaxed);
++            lru_count -= size;
++            LRU_COUNT.store(lru_count, Ordering::Relaxed);
+ 
+             // C ashmem releases the mutex and uses a different mechanism to ensure mutual
+             // exclusion with `pin_unpin` operations, but we only hold `ASHMEM_MUTEX` here and in

@@ -1,0 +1,86 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sandeep Dhavale <dhavale@google.com>
+Date: Wed, 27 May 2026 19:05:20 -0700
+Subject: [PATCH 042/109] ANDROID: fuse-bpf: instantiate child dentry with
+ correct child inode
+
+Ensure that FUSE-BPF backing handlers for mknod, link, and symlink
+correctly resolve and associate the child's backing inode rather
+than the parent's during dentry instantiation. This guarantees
+correct dcache mapping identity and prevents unintended
+re-initialization of cached parent inodes.
+
+Implement this by:
+1. Passing the correct child backing inode and 0 nodeid to
+   `fuse_iget_backing` in `fuse_mknod_backing`, `fuse_link_backing`,
+   and `fuse_symlink_backing`.
+2. Modifying `fuse_iget_backing` to only call `fuse_init_inode` if the
+   inode is newly allocated (`I_NEW`), ensuring spinlocks are only
+   initialized on fresh inodes.
+
+Bug: 508703026
+
+Signed-off-by: Sandeep Dhavale <dhavale@google.com>
+Change-Id: I18bdf077f52fcbe241ab311a1fcd53940abfd3bf
+(cherry picked from commit ba37ad3f671d097afca09cc6713a38a710655833)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit e267277745c67dcdd21cc6a8236e6e98728b627a)
+---
+ fs/fuse/backing.c | 6 +++---
+ fs/fuse/inode.c   | 5 ++---
+ 2 files changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/fs/fuse/backing.c b/fs/fuse/backing.c
+index c79455ce668f..4b6cc717956e 100644
+--- a/fs/fuse/backing.c
++++ b/fs/fuse/backing.c
+@@ -1449,7 +1449,7 @@ int fuse_mknod_backing(
+ 		 */
+ 		goto out;
+ 	}
+-	inode = fuse_iget_backing(dir->i_sb, fuse_inode->nodeid, backing_inode);
++	inode = fuse_iget_backing(dir->i_sb, 0, d_inode(backing_path.dentry));
+ 	if (IS_ERR(inode)) {
+ 		err = PTR_ERR(inode);
+ 		goto out;
+@@ -1889,7 +1889,7 @@ int fuse_link_backing(struct fuse_bpf_args *fa, struct dentry *entry,
+ 		goto out;
+ 	}
+ 
+-	fuse_new_inode = fuse_iget_backing(dir->i_sb, fuse_dir_inode->nodeid, backing_dir_inode);
++	fuse_new_inode = fuse_iget_backing(dir->i_sb, 0, d_inode(backing_new_path.dentry));
+ 	if (IS_ERR(fuse_new_inode)) {
+ 		err = PTR_ERR(fuse_new_inode);
+ 		goto out;
+@@ -2280,7 +2280,7 @@ int fuse_symlink_backing(
+ 		 */
+ 		goto out;
+ 	}
+-	inode = fuse_iget_backing(dir->i_sb, fuse_inode->nodeid, backing_inode);
++	inode = fuse_iget_backing(dir->i_sb, 0, d_inode(backing_path.dentry));
+ 	if (IS_ERR(inode)) {
+ 		err = PTR_ERR(inode);
+ 		goto out;
+diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
+index ff8a45621cbd..c88b65b00b4b 100644
+--- a/fs/fuse/inode.c
++++ b/fs/fuse/inode.c
+@@ -527,16 +527,15 @@ struct inode *fuse_iget_backing(struct super_block *sb, u64 nodeid,
+ 	if (!inode)
+ 		return NULL;
+ 
++	fi = get_fuse_inode(inode);
+ 	if ((inode->i_state & I_NEW)) {
+ 		inode->i_flags |= S_NOATIME;
+ 		if (!fc->writeback_cache)
+ 			inode->i_flags |= S_NOCMTIME;
+-		fuse_init_common(inode);
++		fuse_init_inode(inode, &attr, fc);
+ 		unlock_new_inode(inode);
+ 	}
+ 
+-	fi = get_fuse_inode(inode);
+-	fuse_init_inode(inode, &attr, fc);
+ 	spin_lock(&fi->lock);
+ 	fi->nlookup++;
+ 	spin_unlock(&fi->lock);

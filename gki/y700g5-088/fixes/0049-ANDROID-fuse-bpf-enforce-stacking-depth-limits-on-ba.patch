@@ -1,0 +1,109 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sandeep Dhavale <dhavale@google.com>
+Date: Wed, 27 May 2026 19:05:28 -0700
+Subject: [PATCH 049/109] ANDROID: fuse-bpf: enforce stacking depth limits on
+ backing files
+
+FUSE-BPF backing file passthrough allows VFS operations to be
+forwarded directly to a backing lower-filesystem file. The backing
+file is resolved from a daemon-supplied `backing_fd` in FUSE_LOOKUP
+replies.
+
+To ensure architectural integrity in stacked filesystem environments
+(such as FUSE-BPF overlaid on other filesystems), we must enforce
+strict nesting limits and loop prevention. Previously, the FUSE-BPF
+backing path did not properly track filesystem stacking depth or
+validate backing target types, which could allow the creation of
+self-referencing or excessively deep nesting loops.
+
+Enforce standard VFS stacking limits and prevent recursive nesting
+loops.
+
+Implement this by:
+1. Rejecting any `backing_fd` (in `fuse_dev_do_write`) whose resolved
+   file resides on a FUSE filesystem (identified by `FUSE_SUPER_MAGIC`)
+   or whose backing superblock stack depth exceeds
+   `FILESYSTEM_MAX_STACK_DEPTH`.
+2. Propagating the backing superblock's stack depth (+1) to the FUSE-BPF
+   superblock's `s_stack_depth` in `fuse_fill_super_common` to enable
+   correct VFS stack depth tracking.
+3. Rejecting the `root_dir` mount option (in `fuse_parse_param`) if the
+   target directory resides on a FUSE filesystem or if its stack depth
+   exceeds `FILESYSTEM_MAX_STACK_DEPTH`.
+
+Bug: 508703285
+Signed-off-by: Sandeep Dhavale <dhavale@google.com>
+Change-Id: I4b272548905047673cdc67b78d1638b08a60e979
+(cherry picked from commit a52575260f65a2ae33e8da933a8aa054f3c75d74)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 3d0c2dd45dec2653168f76be4d7c2420007dc14b)
+---
+ fs/fuse/dev.c   | 15 +++++++++++++--
+ fs/fuse/inode.c | 19 +++++++++++++++----
+ 2 files changed, 28 insertions(+), 6 deletions(-)
+
+diff --git a/fs/fuse/dev.c b/fs/fuse/dev.c
+index 90121072fe88..45bc11251401 100644
+--- a/fs/fuse/dev.c
++++ b/fs/fuse/dev.c
+@@ -2074,8 +2074,19 @@ static ssize_t fuse_dev_do_write(struct fuse_dev *fud,
+ 				req->args->out_args[1].value;
+ 		struct fuse_entry_bpf *feb = container_of(febo, struct fuse_entry_bpf, out);
+ 
+-		if (febo->backing_action == FUSE_ACTION_REPLACE)
+-			feb->backing_file = fget(febo->backing_fd);
++		if (febo->backing_action == FUSE_ACTION_REPLACE) {
++			struct file *bf = fget(febo->backing_fd);
++
++			if (bf) {
++				if (bf->f_inode->i_sb->s_magic == FUSE_SUPER_MAGIC ||
++				    bf->f_inode->i_sb->s_stack_depth >=
++						FILESYSTEM_MAX_STACK_DEPTH) {
++					fput(bf);
++					bf = ERR_PTR(-ELOOP);
++				}
++			}
++			feb->backing_file = bf;
++		}
+ 		if (febo->bpf_action == FUSE_ACTION_REPLACE)
+ 			feb->bpf_file = fget(febo->bpf_fd);
+ 	}
+diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
+index c88b65b00b4b..20d3395b8e47 100644
+--- a/fs/fuse/inode.c
++++ b/fs/fuse/inode.c
+@@ -980,11 +980,19 @@ static int fuse_parse_param(struct fs_context *fsc, struct fs_parameter *param)
+ 		}
+ 		break;
+ 
+-	case OPT_ROOT_DIR:
+-		ctx->root_dir = fget(result.uint_32);
+-		if (!ctx->root_dir)
++	case OPT_ROOT_DIR: {
++		struct file *rd = fget(result.uint_32);
++
++		if (!rd)
+ 			return invalfc(fsc, "Unable to open root directory");
++		if (rd->f_inode->i_sb->s_magic == FUSE_SUPER_MAGIC ||
++		    rd->f_inode->i_sb->s_stack_depth >= FILESYSTEM_MAX_STACK_DEPTH) {
++			fput(rd);
++			return invalfc(fsc, "Invalid root directory (FUSE or too deep)");
++		}
++		ctx->root_dir = rd;
+ 		break;
++	}
+ 
+ 	case OPT_NO_DAEMON:
+ 		ctx->no_daemon = true;
+@@ -1900,7 +1908,10 @@ int fuse_fill_super_common(struct super_block *sb, struct fuse_fs_context *ctx)
+ 	fc->no_control = ctx->no_control;
+ 	fc->no_force_umount = ctx->no_force_umount;
+ 	fc->no_daemon = ctx->no_daemon;
+-
++#ifdef CONFIG_FUSE_BPF
++	if (ctx->root_dir)
++		fm->sb->s_stack_depth = ctx->root_dir->f_inode->i_sb->s_stack_depth + 1;
++#endif
+ 	err = -ENOMEM;
+ 	root = fuse_get_root_inode(sb, ctx->rootmode, ctx->root_bpf,
+ 				   ctx->root_dir);

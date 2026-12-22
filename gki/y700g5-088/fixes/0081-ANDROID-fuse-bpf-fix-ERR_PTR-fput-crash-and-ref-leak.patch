@@ -1,0 +1,171 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sandeep Dhavale <dhavale@google.com>
+Date: Wed, 28 Oct 2026 11:25:58 -0700
+Subject: [PATCH 081/109] ANDROID: fuse-bpf: fix ERR_PTR fput crash and ref
+ leaks in lookup paths
+
+When a FUSE daemon replies to a lookup with fuse_entry_bpf_out,
+fuse_dev_do_write() grabs struct file references for both backing_file
+and bpf_file. Following "ANDROID: fuse-bpf: enforce stacking depth
+limits on backing files", rejecting a prohibited backing_fd stores
+ERR_PTR(-ELOOP) in backing_file.
+
+However, the lookup and revalidate cleanup paths in fuse_lookup_name(),
+backing_data_changed(), and fuse_lookup_finalize() only check whether
+backing_file is non-NULL before calling fput(), causing
+fput(ERR_PTR(-ELOOP)) and a kernel panic instead of returning -ELOOP.
+These paths also leak bpf_file whenever fuse_handle_bpf_prog() is not
+reached, fuse_dentry_revalidate() leaves bpf_arg uninitialized and
+skips cleanup altogether if backing_data_changed() is bypassed, and
+fuse_dev_do_write() parses the reply even when oh.error is set.
+
+Add a fuse_entry_bpf_put() helper using !IS_ERR_OR_NULL() to safely
+release any unconsumed backing_file and bpf_file references, clear
+feb->bpf_file when handing ownership to fuse_get_bpf_prog(), skip
+reply parsing when oh.error is set, and clean up fuse_entry_bpf
+uniformly across all lookup and revalidate exit paths.
+
+Bug: 508701917
+Bug: 508703285
+Bug: 590966516
+Test: FUSE_BPF_TEST_LOOKUP_ELOOP=1 kselftest_fuse_bpf_test (QEMU 6.12)
+Test: CtsScopedStorageGeneralTest
+Signed-off-by: Sandeep Dhavale <dhavale@google.com>
+Change-Id: I9abaa36d4fc4a924fcde40076466c84121c6d5c1
+(cherry picked from commit b8c0aa02d227780f9a2cb541c006ad5bf20a4e97)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 0942d7b1bc2a843c11955b1a572e9b5853894a9f)
+---
+ fs/fuse/backing.c |  4 ++--
+ fs/fuse/dev.c     |  2 +-
+ fs/fuse/dir.c     | 15 +++++----------
+ fs/fuse/fuse_i.h  | 13 +++++++++++++
+ 4 files changed, 21 insertions(+), 13 deletions(-)
+
+diff --git a/fs/fuse/backing.c b/fs/fuse/backing.c
+index 7b9b2088e23e..b6290f46cca4 100644
+--- a/fs/fuse/backing.c
++++ b/fs/fuse/backing.c
+@@ -1274,6 +1274,7 @@ int fuse_handle_bpf_prog(struct fuse_entry_bpf *feb, struct inode *parent,
+ 		if (IS_ERR(bpf_file))
+ 			return PTR_ERR(bpf_file);
+ 
++		feb->bpf_file = NULL;
+ 		new_bpf = fuse_get_bpf_prog(bpf_file);
+ 		if (IS_ERR(new_bpf))
+ 			return PTR_ERR(new_bpf);
+@@ -1353,8 +1354,7 @@ struct dentry *fuse_lookup_finalize(struct fuse_bpf_args *fa, struct inode *dir,
+ 	}
+ out:
+ 	iput(inode);
+-	if (feb->backing_file)
+-		fput(feb->backing_file);
++	fuse_entry_bpf_put(feb);
+ 	return ret;
+ }
+ 
+diff --git a/fs/fuse/dev.c b/fs/fuse/dev.c
+index 5d67f0fa2aac..24a3eb9b081f 100644
+--- a/fs/fuse/dev.c
++++ b/fs/fuse/dev.c
+@@ -2077,7 +2077,7 @@ static ssize_t fuse_dev_do_write(struct fuse_dev *fud,
+ 		}
+ 	}
+ 
+-	if (!err && (req->in.h.opcode == FUSE_LOOKUP ||
++	if (!err && !oh.error && (req->in.h.opcode == FUSE_LOOKUP ||
+ 		     req->in.h.opcode == (FUSE_LOOKUP | FUSE_POSTFILTER)) &&
+ 		req->args->out_args[1].size == sizeof(struct fuse_entry_bpf_out)) {
+ 		struct fuse_entry_bpf_out *febo = (struct fuse_entry_bpf_out *)
+diff --git a/fs/fuse/dir.c b/fs/fuse/dir.c
+index d19dc21d0ade..858f6f013edb 100644
+--- a/fs/fuse/dir.c
++++ b/fs/fuse/dir.c
+@@ -187,10 +187,8 @@ static bool backing_data_changed(struct fuse_inode *fi, struct dentry *entry,
+ 	int err;
+ 	bool ret = true;
+ 
+-	if (!entry || !fi->backing_inode) {
+-		ret = false;
+-		goto put_backing_file;
+-	}
++	if (!entry || !fi->backing_inode)
++		return false;
+ 
+ 	get_fuse_backing_path(entry, &new_backing_path);
+ 	new_backing_inode = fi->backing_inode;
+@@ -213,9 +211,6 @@ static bool backing_data_changed(struct fuse_inode *fi, struct dentry *entry,
+ put_inode:
+ 	iput(new_backing_inode);
+ 	path_put(&new_backing_path);
+-put_backing_file:
+-	if (bpf_arg->backing_file)
+-		fput(bpf_arg->backing_file);
+ 	return ret;
+ }
+ #endif
+@@ -235,6 +230,7 @@ static int fuse_dentry_revalidate(struct dentry *entry, unsigned int flags)
+ 	struct dentry *parent;
+ 	struct fuse_mount *fm;
+ 	struct fuse_inode *fi;
++	struct fuse_entry_bpf bpf_arg = {0};
+ 	int ret;
+ 
+ 	inode = d_inode_rcu(entry);
+@@ -256,7 +252,6 @@ static int fuse_dentry_revalidate(struct dentry *entry, unsigned int flags)
+ 	if (time_before64(fuse_dentry_time(entry), get_jiffies_64()) ||
+ 		 (flags & (LOOKUP_EXCL | LOOKUP_REVAL | LOOKUP_RENAME_TARGET))) {
+ 		struct fuse_entry_out outarg;
+-		struct fuse_entry_bpf bpf_arg;
+ 		FUSE_ARGS(args);
+ 		struct fuse_forget_link *forget;
+ 		u64 attr_version;
+@@ -340,6 +335,7 @@ static int fuse_dentry_revalidate(struct dentry *entry, unsigned int flags)
+ 	}
+ 	ret = 1;
+ out:
++	fuse_entry_bpf_put(&bpf_arg);
+ 	return ret;
+ 
+ invalid:
+@@ -591,8 +587,7 @@ int fuse_lookup_name(struct super_block *sb, u64 nodeid, const struct qstr *name
+  out_put_forget:
+ 	kfree(forget);
+  out:
+-	if (bpf_arg.backing_file)
+-		fput(bpf_arg.backing_file);
++	fuse_entry_bpf_put(&bpf_arg);
+ 	return err;
+ }
+ 
+diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
+index 939553b34291..96f94ea018ff 100644
+--- a/fs/fuse/fuse_i.h
++++ b/fs/fuse/fuse_i.h
+@@ -18,6 +18,7 @@
+ #include <linux/pagemap.h>
+ #include <linux/fuse.h>
+ #include <linux/fs.h>
++#include <linux/file.h>
+ #include <linux/mount.h>
+ #include <linux/wait.h>
+ #include <linux/list.h>
+@@ -1839,6 +1840,18 @@ struct fuse_lookup_io {
+ 	struct fuse_entry_bpf feb;
+ };
+ 
++static inline void fuse_entry_bpf_put(struct fuse_entry_bpf *feb)
++{
++	if (!IS_ERR_OR_NULL(feb->backing_file)) {
++		fput(feb->backing_file);
++		feb->backing_file = NULL;
++	}
++	if (!IS_ERR_OR_NULL(feb->bpf_file)) {
++		fput(feb->bpf_file);
++		feb->bpf_file = NULL;
++	}
++}
++
+ int fuse_handle_backing(struct fuse_entry_bpf *feb, struct inode **backing_inode,
+ 			struct path *backing_path);
+ int fuse_handle_bpf_prog(struct fuse_entry_bpf *feb, struct inode *parent,

@@ -1,0 +1,52 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sandeep Dhavale <dhavale@google.com>
+Date: Wed, 27 May 2026 19:05:13 -0700
+Subject: [PATCH 043/109] ANDROID: fuse-bpf: validate reply size for
+ FUSE_CANONICAL_PATH
+
+A userspace FUSE daemon must return a valid, non-empty path payload
+for a FUSE_CANONICAL_PATH request. An empty reply violates the
+protocol and cannot be resolved to a valid path.
+
+Enforce strict validation on the returned path size to ensure the
+payload is within valid protocol boundaries before processing.
+
+Fix this by explicitly validating the reply size. If the size is
+zero, fail the request with -EBADMSG. This ensures the caller
+receives a proper error and prevents processing of invalid empty
+paths.
+
+Bug: 508702577
+Bug: 508702897
+Bug: 499099671
+(cherry picked from commit fd65583f860e8a3977ce9f7a193863c27a6ace69)
+Signed-off-by: Sandeep Dhavale <dhavale@google.com>
+Change-Id: Ifd082f34c842d807ae1309e024b0e1820a8a03f7
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 44b3f1461b2d79579e95026ab399d26f0f76c7da)
+---
+ fs/fuse/dev.c | 11 ++++++++---
+ 1 file changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/fs/fuse/dev.c b/fs/fuse/dev.c
+index 370c1dced86c..90121072fe88 100644
+--- a/fs/fuse/dev.c
++++ b/fs/fuse/dev.c
+@@ -2057,9 +2057,14 @@ static ssize_t fuse_dev_do_write(struct fuse_dev *fud,
+ 	if (!err && req->in.h.opcode == FUSE_CANONICAL_PATH && !oh.error) {
+ 		char *path = (char *)req->args->out_args[0].value;
+ 
+-		path[req->args->out_args[0].size - 1] = 0;
+-		req->out.h.error =
+-			kern_path(path, 0, req->args->canonical_path);
++		if (req->args->out_args[0].size == 0) {
++			req->out.h.error = -EBADMSG;
++		} else {
++			/* NUL-terminate inside the page; size<=PATH_MAX by construction */
++			path[min_t(unsigned int, req->args->out_args[0].size, PATH_MAX) - 1] = 0;
++			req->out.h.error =
++				kern_path(path, 0, req->args->canonical_path);
++		}
+ 	}
+ 
+ 	if (!err && (req->in.h.opcode == FUSE_LOOKUP ||

@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Ping Cheng <pinglinux@gmail.com>
+Date: Tue, 3 Nov 2026 18:01:08 -0700
+Subject: [PATCH 079/109] UPSTREAM: HID: wacom: Access shared touch input by
+ rcu_dereference()
+
+Allow the __rcu-annotated wacom_wac->shared->touch_input to be accessed
+inside an RCU read-side critical section by using rcu_dereference().
+
+Bug: 510600365
+Cc: stable@vger.kernel.org
+Reported-by: kernel test robot <lkp@intel.com>
+Closes: https://lore.kernel.org/oe-kbuild-all/202610180015.KsRqmoTE-lkp@intel.com/
+Fixes: 9183319a5ba4 ("Input: wacom - Setup SW_MUTE_DEVICE according to the order of input registration")
+Suggested-by: Dmitry Torokhov <dmitry.torokhov@gmail.com>
+Change-Id: I31e4114dad7a8ca6bae42579ab2e278cc1b2fbb3
+Signed-off-by: Ping Cheng <ping.cheng@wacom.com>
+Reviewed-by: Dmitry Torokhov <dmitry.torokhov@gmail.com>
+Signed-off-by: Jiri Kosina <jkosina@suse.com>
+(cherry picked from commit bfa77b14ac965677d8d4f716b790d42206ddaef5)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 31912b86739a78b3f38f2acd33a94e4cd6ba1f18)
+---
+ drivers/hid/wacom_wac.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/hid/wacom_wac.c b/drivers/hid/wacom_wac.c
+index 699ad32f1692..3cb632021897 100644
+--- a/drivers/hid/wacom_wac.c
++++ b/drivers/hid/wacom_wac.c
+@@ -4395,7 +4395,7 @@ int wacom_setup_pad_input_capabilities(struct input_dev *input_dev,
+ 		break;
+ 
+ 	case HID_GENERIC:
+-		if (wacom_wac->shared) {
++		if (wacom_wac->shared && wacom_wac->has_mute_touch_switch) {
+ 			/*
+ 			 * The setup of touch switch capability can only be done
+ 			 * here for those devices, such as Cintiq Pro 13 and 16,
+@@ -4406,11 +4406,12 @@ int wacom_setup_pad_input_capabilities(struct input_dev *input_dev,
+ 			 * stylus first or touch first. This path covers the touch
+ 			 * input first case.
+ 			 */
+-			if (wacom_wac->has_mute_touch_switch &&
+-			    wacom_wac->shared->touch_input) {
+-				input_set_capability(wacom_wac->shared->touch_input,
+-				    EV_SW, SW_MUTE_DEVICE);
+-			}
++                        struct input_dev *touch_input;
++
++                        guard(rcu)();
++                        touch_input = rcu_dereference(wacom_wac->shared->touch_input);
++			if (touch_input)
++				input_set_capability(touch_input, EV_SW, SW_MUTE_DEVICE);
+ 		}
+ 		break;
+ 

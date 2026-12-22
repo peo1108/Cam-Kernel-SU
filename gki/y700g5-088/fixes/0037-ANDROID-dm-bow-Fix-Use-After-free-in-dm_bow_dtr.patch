@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Vova Sharaienko <sharaienko@google.com>
+Date: Mon, 29 Jun 2026 23:11:57 +0000
+Subject: [PATCH 037/109] ANDROID: dm-bow: Fix Use-After-free in dm_bow_dtr()
+
+Reorder resource teardown so that kobject cleanup completes
+before destroy_workqueue and dm_bufio_client_destroy. This
+ensures all concurrent sysfs accesses (via state_store) complete
+safely before underlying context resources are freed.
+
+Bug: 499160651
+
+Signed-off-by: Vova Sharaienko <sharaienko@google.com>
+Cherrypick-From: https://android-review.googlesource.com/q/commit:902088f65dbd8f3daeddd90f249acd0215289f9c
+Merged-In: I45d01a0691b5cbd0f3dacd77a286c12a260d9568
+Change-Id: I45d01a0691b5cbd0f3dacd77a286c12a260d9568
+(cherry picked from commit b21016d0d44fde7669051c038987090487e81cf9)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit c2fc9b5cb7b3c7abc834a32c9be3d8db69e6cf2d)
+---
+ drivers/md/dm-bow.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/md/dm-bow.c b/drivers/md/dm-bow.c
+index 6ce39fac0471..a387d47c4185 100644
+--- a/drivers/md/dm-bow.c
++++ b/drivers/md/dm-bow.c
+@@ -610,17 +610,17 @@ static void dm_bow_dtr(struct dm_target *ti)
+ 	struct bow_context *bc = (struct bow_context *) ti->private;
+ 	struct kobject *kobj;
+ 
+-	if (bc->workqueue)
+-		destroy_workqueue(bc->workqueue);
+-	if (bc->bufio)
+-		dm_bufio_client_destroy(bc->bufio);
+-
+ 	kobj = &bc->kobj_holder.kobj;
+ 	if (kobj->state_initialized) {
+ 		kobject_put(kobj);
+ 		wait_for_completion(dm_get_completion_from_kobject(kobj));
+ 	}
+ 
++	if (bc->workqueue)
++		destroy_workqueue(bc->workqueue);
++	if (bc->bufio)
++		dm_bufio_client_destroy(bc->bufio);
++
+ 	mutex_lock(&bc->ranges_lock);
+ 	while (rb_first(&bc->ranges)) {
+ 		struct bow_range *br = container_of(rb_first(&bc->ranges),

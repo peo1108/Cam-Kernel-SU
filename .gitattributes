@@ -10,3 +10,6 @@ site/feed/hiding-rules.json.sig -text
 
 # embedded into camd, the same bytes on every checkout
 userspace/camd/src/stock_init_boot/*.txt text eol=lf
+
+# applied with git apply: a CRLF checkout would not apply
+gki/**/*.patch -text

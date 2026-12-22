@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Suren Baghdasaryan <surenb@google.com>
+Date: Fri, 22 Aug 2025 15:49:22 +0000
+Subject: [PATCH 105/109] ANDROID: Fix build error in linker_ctx() when
+ CONFIG_PER_VMA_LOCK=n
+
+When CONFIG_PER_VMA_LOCK=n vma->vm_lock does not exist. Fix build error
+in this configuration by avoiding vm_lock usage.
+
+Fixes: 9381f5d6bdbd ("ANDROID: 16K: Fallback to mmap lock for linker context VMA lookup")
+Bug: 443296451
+Bug: 440553914
+Bug: 451083029
+Change-Id: If2ece084fea8973a1cb2678e6d9b32e09f5eb079
+Signed-off-by: Suren Baghdasaryan <surenb@google.com>
+(cherry picked from commit 78b358dd857847b754754677fc0c9b5a1b3d6fe3)
+Signed-off-by: liwei <liwei1234@oppo.com>
+(cherry picked from commit adb96a8fe10185522c11c02bb5b65502bfe7fbea)
+---
+ mm/pgsize_migration.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/mm/pgsize_migration.c b/mm/pgsize_migration.c
+index eb623f572f00..e8232582de55 100644
+--- a/mm/pgsize_migration.c
++++ b/mm/pgsize_migration.c
+@@ -154,6 +154,7 @@ static __always_inline bool str_has_suffix(const char *str, const char *suffix)
+ 	return !strncmp(str + str_len - suffix_len, suffix, suffix_len);
+ }
+ 
++#ifdef CONFIG_PER_VMA_LOCK
+ /*
+  * The dynamic linker, or interpreter, operates within the process context
+  * of the binary that necessitated dynamic linking.
+@@ -236,6 +237,11 @@ static inline bool linker_ctx(void)
+ 	return false;
+ }
+ 
++#else /* CONFIG_PER_VMA_LOCK */
++
++static inline bool linker_ctx(void) { return false; }
++
++#endif /* CONFIG_PER_VMA_LOCK */
+ /*
+  * Saves the number of padding pages for an ELF segment mapping
+  * in vm_flags.

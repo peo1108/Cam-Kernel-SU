@@ -54,6 +54,20 @@
       "stock_kernel_sha256": "a56ce8776a134b6ebf5bf0cfc67aabd56fabc41a961790dc16ee4770733770bc",
       "stock_boot_sha256": "0506bd9df9d4abd166b878aeac90d9dc65aacb496343afcc31f5a6000027878a",
       "stock_init_boot_sha256": "1fdfb1afaf46ebc3c28f7d667781c47393437c1c38089311c19e10b2a2846f70"
+    },
+    {
+      "id": "y700wuji-165",
+      "model": "TB324ZC",
+      "rom": "2.0.10.165",
+      "manifest": "gki/y700wuji-165/manifest.xml",
+      "manifest_branch": "common-android16-6.12-2025-09",
+      "google_bid": "14494108",
+      "build_timestamp": "Tue Nov 25 06:25:30 UTC 2025",
+      "release": "6.12.38-android16-5-g74ad46052215-ab14494108-4k",
+      "version": "Linux version 6.12.38-android16-5-g74ad46052215-ab14494108-4k (kleaf@build-host) (Android (14043575, +pgo, +bolt, +lto, +mlgo, based on r536225) clang version 19.0.1 (https://android.googlesource.com/toolchain/llvm-project b3a530ec6537146650e42be89f1089e9a3588460), LLD 19.0.1) #1 SMP PREEMPT Tue Nov 25 06:25:30 UTC 2025",
+      "stock_kernel_sha256": "38c7a5ad9f694c80ede767f6c61e9c34de05c5b980f69a72cec9930a9b2ba392",
+      "stock_boot_sha256": "60e7c9b29db704aa539f58c724291ea18ecb1f80bbe921861a94af400f34cb2b",
+      "stock_init_boot_sha256": "1c02c517361936a946e9a5c9881e21871aeeb045007f4d67435e377e47d1bce8"
     }
   ]
 }

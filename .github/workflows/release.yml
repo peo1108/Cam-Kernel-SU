@@ -60,7 +60,7 @@ jobs:
     uses: ./.github/workflows/build-manager.yml
     secrets: inherit
 
-  # GKI kernels of the Y700 Gen5 and Y900 (gki/): the Manager downloads them from the release
+  # GKI kernels of the Y700 Gen5, Y700 Wuji and Y900 (gki/): the Manager downloads them from the release
   build-gki:
     needs:
       - changelog

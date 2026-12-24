@@ -57,6 +57,20 @@ Image, and the stock `boot.img` / `init_boot.img` are `image/` of the ROM packag
 (`gki/out/y900g4-026-stock/`); the boot image round-trips through `pack_boot.py` to its stock
 sha256. No Y900 was at hand when it was added: try it with `fastboot boot` first.
 
+## Legion Y700 Wuji (TB324ZC)
+
+`y700wuji-165` is the 5G sibling of the Y700 Gen5: ZUXOS 2.0.10.165 (PRC) ships Google's
+android16-6.12 build 14494108 Image byte for byte (`common-android16-6.12-2025-09`, 6.12.38), a later
+kernel than TB323FU's 6.12.30, so neither device takes the other's. The stock images are `image/` of the
+ROM package (`gki/out/y700wuji-165-stock/`); the boot digest in its vbmeta is the one a rooted TB324ZC on
+this ROM reports (`ro.boot.vbmeta.boot.digest`), and the image round-trips through `pack_boot.py` to its
+stock sha256. Not booted on a device yet. The bootloader stays locked on these tablets, so the image only
+boots where a GBL in `efisp` starts it (it accepts a stale boot digest as long as the stock signed vbmeta is
+kept, which `pack_boot.py` and camd do). A device rooted by re-signing `vbmeta` instead, without a GBL,
+would refuse it. Cam's TB324ZC starts through the GBL, like the TB323FU (Cam, 2026-12-24). Have the stock
+`boot` ready for EDL.
+It has no fixed variant: the series in `y700g5-088/fixes/` is made for 6.12.30.
+
 ## Build (WSL or CI)
 
     bash gki/build.sh y700g5-088            # sync, build, check, pack

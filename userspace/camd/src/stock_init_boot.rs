@@ -22,6 +22,7 @@ const RECIPES: &[&str] = &[
     include_str!("stock_init_boot/y700g5-088.txt"),
     include_str!("stock_init_boot/y700g5-043.txt"),
     include_str!("stock_init_boot/y900g4-026.txt"),
+    include_str!("stock_init_boot/y700wuji-165.txt"),
 ];
 
 const HEADER_LEN: usize = 110;
@@ -405,7 +406,7 @@ mod tests {
     #[ignore = "needs the stock images, which are not in git"]
     fn real_roms_round_trip() {
         let dir = std::env::var("CAM_STOCK_DIR").unwrap();
-        for target in ["y700g5-088", "y700g5-043", "y900g4-026"] {
+        for target in ["y700g5-088", "y700g5-043", "y900g4-026", "y700wuji-165"] {
             let stock = std::fs::read(format!("{dir}/{target}-stock/init_boot.img")).unwrap();
             let (mut init, lkm) = (vec![0x11; 700_000], vec![0x22; 450_000]);
             init.extend_from_slice(CAMINIT);

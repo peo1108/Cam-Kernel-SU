@@ -1,5 +1,5 @@
 name: Build GKI kernels
-# Cam built into the stock GKI kernel of each device and ROM in gki/targets.json (Y700 Gen5, Y900).
+# Cam built into the stock GKI kernel of each device and ROM in gki/targets.json (Y700 Gen5, Y700 Wuji, Y900).
 # gki/build.sh, the same script local builds run, stops unless the kernel version, config and
 # module CRCs are the stock ROM's. Each target leaves gki-<target>-<version>.Image.xz + .json,
 # which Release attaches and the Manager installs (camd gki install-kernel). A target with "fixes"

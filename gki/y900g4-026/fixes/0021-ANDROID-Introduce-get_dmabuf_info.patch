@@ -1,0 +1,102 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "T.J. Mercier" <tjmercier@google.com>
+Date: Mon, 20 Apr 2026 09:57:53 -0700
+Subject: [PATCH] ANDROID: Introduce get_dmabuf_info()
+
+Instead of open coding the refcount management for task_dma_buf_infos,
+provide a new function get_dmabuf_info() that acquires a reference in a
+similar way that put_dmabuf_info() releases one.
+
+Bug: 496996374
+Change-Id: I41c4d204ad9500f818be2cb2285c06a3beae6a71
+Signed-off-by: T.J. Mercier <tjmercier@google.com>
+(cherry picked from commit 00cb18c67d49f5d991e032e538572762834ccaec)
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 27bea2f15a248112d2ce35fd4eba16aa85d4ef6d)
+---
+ drivers/dma-buf/dma-buf.c | 13 +++++++++----
+ fs/exec.c                 |  3 ++-
+ include/linux/dma-buf.h   |  2 ++
+ 3 files changed, 13 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/dma-buf/dma-buf.c b/drivers/dma-buf/dma-buf.c
+index e32a1a2688..15992999d6 100644
+--- a/drivers/dma-buf/dma-buf.c
++++ b/drivers/dma-buf/dma-buf.c
+@@ -601,7 +601,7 @@ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task)
+ 	 * the parent, so they can both share the same dmabuf_info.
+ 	 */
+ 	if (share_vm && share_fs) {
+-		refcount_inc(&parent_dmabuf_info->refcnt);
++		get_dmabuf_info(parent_dmabuf_info);
+ 		task->dmabuf_info = parent_dmabuf_info;
+ 
+ 		if (task->mm) {
+@@ -627,17 +627,22 @@ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task)
+ 	task->dmabuf_info = child_dmabuf_info;
+ 
+ 	if (task->mm) {
+-		refcount_inc(&child_dmabuf_info->refcnt);
++		get_dmabuf_info(child_dmabuf_info);
+ 		task->mm->dmabuf_info = child_dmabuf_info;
+ 	}
+ 	if (task->files) {
+-		refcount_inc(&child_dmabuf_info->refcnt);
++		get_dmabuf_info(child_dmabuf_info);
+ 		task->files->dmabuf_info = child_dmabuf_info;
+ 	}
+ 
+ 	return 0;
+ }
+ 
++void get_dmabuf_info(struct task_dma_buf_info *dmabuf_info)
++{
++	refcount_inc(&dmabuf_info->refcnt);
++}
++
+ void put_dmabuf_info(struct task_dma_buf_info *dmabuf_info)
+ {
+ 	if (!dmabuf_info)
+@@ -708,7 +713,7 @@ int dma_buf_begin_new_exec(struct files_struct *old_files)
+ 		if (my_files == old_files)
+ 			put_dmabuf_info(my_files->dmabuf_info);
+ 
+-		refcount_inc(&new_dmabuf_info->refcnt);
++		get_dmabuf_info(new_dmabuf_info);
+ 		my_files->dmabuf_info = new_dmabuf_info;
+ 		spin_unlock(&my_files->file_lock);
+ 	}
+diff --git a/fs/exec.c b/fs/exec.c
+index 35f729872b..43f0277a23 100644
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -1322,7 +1322,8 @@ int begin_new_exec(struct linux_binprm * bprm)
+ 	 * dma_buf_begin_new_exec) for the new mm_struct.
+ 	 */
+ 	if (IS_ENABLED(CONFIG_DMA_SHARED_BUFFER)) {
+-		refcount_inc(&current->dmabuf_info->refcnt);
++		if (current->dmabuf_info)
++			get_dmabuf_info(current->dmabuf_info);
+ 		me->mm->dmabuf_info = current->dmabuf_info;
+ 	}
+ 
+diff --git a/include/linux/dma-buf.h b/include/linux/dma-buf.h
+index 734ae3c345..9213a7c440 100644
+--- a/include/linux/dma-buf.h
++++ b/include/linux/dma-buf.h
+@@ -814,6 +814,7 @@ int is_dma_buf_file(struct file *file);
+ int dma_buf_account_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info);
+ void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info);
+ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task);
++void get_dmabuf_info(struct task_dma_buf_info *dmabuf_info);
+ void put_dmabuf_info(struct task_dma_buf_info *dmabuf_info);
+ int dma_buf_begin_new_exec(struct files_struct *old_files);
+ 
+@@ -826,6 +827,7 @@ static inline void dma_buf_unaccount_task(struct dma_buf *dmabuf,
+ 					  struct task_dma_buf_info *dmabuf_info) {}
+ static inline int copy_dmabuf_info(u64 clone_flags,
+ 				   struct task_struct *task) { return 0; }
++static inline void get_dmabuf_info(struct task_dma_buf_info *dmabuf_info) {}
+ static inline void put_dmabuf_info(struct task_dma_buf_info *dmabuf_info) {}
+ static inline int dma_buf_begin_new_exec(struct files_struct *old_files) { return 0; }
+ 

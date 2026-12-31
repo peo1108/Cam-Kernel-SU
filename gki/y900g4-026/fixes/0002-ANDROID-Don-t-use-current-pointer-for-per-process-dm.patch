@@ -1,0 +1,528 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: "T.J. Mercier" <tjmercier@google.com>
+Date: Wed, 12 Nov 2025 18:17:43 -0800
+Subject: [PATCH] ANDROID: Don't use current pointer for per-process dmabuf
+ accounting
+
+If a child task is created with a partial sharing relationship with the
+parent (e.g. CLONE_FILES && !CLONE_VM), AND that child task closes a
+dmabuf in the partially shared (files/mm) structure, then the
+dma_buf_unaccount_task operation will do nothing since tasks created
+with partial sharing relationships do not have associated
+task_dma_buf_info accounting structures associated with them. The dmabuf
+will be closed, but the accounting information in the parent will still
+have a record of the dead buffer. If nothing else happens, the result is
+just incorrect accounting.
+
+Later, if a fork is performed the accounting information is copied into
+the child, and there a UAF occurs when we dereference the dead dmabuf in
+the parent's accounting information in copy_dmabuf_info.
+
+Fix this by tracking task_dma_buf_info in mm_struct and files_struct,
+which will be used instead of the current task's task_dma_buf_info
+pointer, even for unaccount operations via partial sharing.
+
+Fixes: 857c6e0616d4 ("ANDROID: Track per-process dmabuf RSS")
+Bug: 457281015
+Bug: 461520624
+Bug: 467225441
+Change-Id: Idaa4c39de396eb8261c018a816fb549356a2a5cc
+Signed-off-by: T.J. Mercier <tjmercier@google.com>
+(cherry picked from commit f58c5735bdef5ac4a67297d62534abeb41a8d008)
+---
+ drivers/dma-buf/dma-buf.c | 123 ++++++++++++++++++++++++++++++--------
+ fs/exec.c                 |  21 +++++++
+ fs/file.c                 |  25 +++++++-
+ include/linux/dma-buf.h   |   8 ++-
+ include/linux/fdtable.h   |   2 +
+ include/linux/mm_types.h  |   1 +
+ kernel/fork.c             |  17 +++++-
+ mm/mmap.c                 |   6 +-
+ 8 files changed, 168 insertions(+), 35 deletions(-)
+
+diff --git a/drivers/dma-buf/dma-buf.c b/drivers/dma-buf/dma-buf.c
+index 04915845e0..a9e703a823 100644
+--- a/drivers/dma-buf/dma-buf.c
++++ b/drivers/dma-buf/dma-buf.c
+@@ -29,6 +29,7 @@
+ #include <linux/mm.h>
+ #include <linux/mount.h>
+ #include <linux/pseudo_fs.h>
++#include <linux/fdtable.h>
+ 
+ #include <uapi/linux/dma-buf.h>
+ #include <uapi/linux/magic.h>
+@@ -409,9 +410,8 @@ static void add_task_dmabuf_record(struct task_dma_buf_info *dmabuf_info,
+  * * 0 on success
+  * * A negative error code upon error
+  */
+-int dma_buf_account_task(struct dma_buf *dmabuf, struct task_struct *task)
++int dma_buf_account_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info)
+ {
+-	struct task_dma_buf_info *dmabuf_info = task->dmabuf_info;
+ 	struct task_dma_buf_record *rec;
+ 
+ 	if (!static_key_enabled(&dmabuf_accounting_key))
+@@ -449,9 +449,8 @@ int dma_buf_account_task(struct dma_buf *dmabuf, struct task_struct *task)
+  * references to @dmabuf are removed from @task, the buffer's size is removed
+  * from the task's dmabuf RSS.
+  */
+-void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_struct *task)
++void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info)
+ {
+-	struct task_dma_buf_info *dmabuf_info = task->dmabuf_info;
+ 	struct task_dma_buf_record *rec;
+ 
+ 	if (!static_key_enabled(&dmabuf_accounting_key))
+@@ -473,8 +472,8 @@ void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_struct *task)
+ 			rec = NULL;
+ 		}
+ 	} else {
+-		pr_err("Could not find dmabuf %lu in unaccount for task %d\n",
+-		       file_inode(dmabuf->file)->i_ino, task_pid_nr(task));
++		pr_err("Could not find dmabuf %lu in unaccount\n",
++		       file_inode(dmabuf->file)->i_ino);
+ 	}
+ 	spin_unlock(&dmabuf_info->lock);
+ 	if (rec)
+@@ -604,6 +603,16 @@ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task)
+ 	if (share_vm && share_fs) {
+ 		refcount_inc(&parent_dmabuf_info->refcnt);
+ 		task->dmabuf_info = parent_dmabuf_info;
++
++		if (task->mm) {
++			refcount_inc(&task->dmabuf_info->refcnt);
++			task->mm->dmabuf_info = task->dmabuf_info;
++		}
++
++		if (task->files) {
++			refcount_inc(&task->dmabuf_info->refcnt);
++			task->files->dmabuf_info = task->dmabuf_info;
++		}
+ 		return 0;
+ 	}
+ 
+@@ -617,26 +626,97 @@ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task)
+ 
+ 	task->dmabuf_info = child_dmabuf_info;
+ 
++	if (task->mm) {
++		refcount_inc(&child_dmabuf_info->refcnt);
++		task->mm->dmabuf_info = child_dmabuf_info;
++	}
++	if (task->files) {
++		refcount_inc(&child_dmabuf_info->refcnt);
++		task->files->dmabuf_info = child_dmabuf_info;
++	}
++
+ 	return 0;
+ }
+ 
+-void put_dmabuf_info(struct task_struct *task)
++void put_dmabuf_info(struct task_dma_buf_info *dmabuf_info)
+ {
+-	if (!task->dmabuf_info)
++	if (!dmabuf_info)
+ 		return;
+ 
+-	if (!refcount_dec_and_test(&task->dmabuf_info->refcnt))
++	if (!refcount_dec_and_test(&dmabuf_info->refcnt))
+ 		return;
+ 
+-	if (task->dmabuf_info->rss)
+-		pr_alert("destroying task with non-zero dmabuf rss %lu\n", task->dmabuf_info->rss);
++	if (dmabuf_info->rss)
++		pr_alert("destroying task_dma_buf_info with non-zero dmabuf rss %lu\n",
++			 dmabuf_info->rss);
+ 
+-	if (!list_empty(&task->dmabuf_info->dmabufs) || task->dmabuf_info->dmabuf_count > 0)
++	if (!list_empty(&dmabuf_info->dmabufs) || dmabuf_info->dmabuf_count > 0)
+ 		pr_alert("destroying task with non-empty dmabuf list %zu %u\n",
+-			 list_count_nodes(&task->dmabuf_info->dmabufs),
+-			 task->dmabuf_info->dmabuf_count);
++			 list_count_nodes(&dmabuf_info->dmabufs),
++			 dmabuf_info->dmabuf_count);
+ 
+-	kfree(task->dmabuf_info);
++	kfree(dmabuf_info);
++}
++
++/*
++ * begin_new_exec is the starting point for the execution of a new program. It involves unsharing
++ * files_struct (possibly creating a new one), and installs a new mm_struct. Since this modifies the
++ * existing (task, mm, files) accounting relationship a new task_dma_buf_info is required for use by
++ * the new files_struct and mm_struct that are about to be used by the current task. The MM will be
++ * empty of dmabufs, but any dmabufs already accounted via file descriptors need to be accounted to
++ * the new files_struct.
++*/
++int dma_buf_begin_new_exec(struct files_struct *old_files)
++{
++	struct task_dma_buf_info *new_dmabuf_info = alloc_task_dma_buf_info();
++	struct task_dma_buf_info *old_dmabuf_info = current->dmabuf_info;
++	struct files_struct *my_files = current->files;
++
++	new_dmabuf_info = alloc_task_dma_buf_info();
++	if (!new_dmabuf_info)
++		return -ENOMEM;
++
++	/* Any dmabufs need to be accounted to new_dmabuf_info */
++	if (my_files) {
++		unsigned int n = 0;
++
++		spin_lock(&my_files->file_lock);
++		for (struct fdtable *fdt = files_fdtable(my_files); n < fdt->max_fds; n++) {
++			struct file *file = files_lookup_fd_locked(my_files, n);
++			int err;
++
++			if (!file || !is_dma_buf_file(file))
++				continue;
++
++			err = dma_buf_account_task(file->private_data, new_dmabuf_info);
++			if (err)
++				pr_err("dmabuf accounting failed during begin_new_exec, err %d\n",
++				       err);
++
++			/*
++			 * No put_files_struct in this case, so buffers don't get closed and
++			 * unaccounted from the old dmabuf_info.
++			 */
++			if (my_files == old_files)
++				dma_buf_unaccount_task(file->private_data, my_files->dmabuf_info);
++		}
++
++		/*
++		 * put_files_struct puts the dmabuf_info, but not if we're reusing the original
++		 * files_struct.
++		 */
++		if (my_files == old_files)
++			put_dmabuf_info(my_files->dmabuf_info);
++
++		refcount_inc(&new_dmabuf_info->refcnt);
++		my_files->dmabuf_info = new_dmabuf_info;
++		spin_unlock(&my_files->file_lock);
++	}
++
++	current->dmabuf_info = new_dmabuf_info; // refcount from alloc_task_dma_buf_info
++	put_dmabuf_info(old_dmabuf_info);
++
++	return 0;
+ }
+ 
+ static int dma_buf_mmap_internal(struct file *file, struct vm_area_struct *vma)
+@@ -660,7 +740,7 @@ static int dma_buf_mmap_internal(struct file *file, struct vm_area_struct *vma)
+ 
+ 	ret = dmabuf->ops->mmap(dmabuf, vma);
+ 	if (!ret) {
+-		int err = dma_buf_account_task(dmabuf, current);
++		int err = dma_buf_account_task(dmabuf, vma->vm_mm->dmabuf_info);
+ 
+ 		if (err)
+ 			pr_err("dmabuf accounting failed during mmap operation, err %d\n", err);
+@@ -1042,14 +1122,6 @@ static void dma_buf_show_fdinfo(struct seq_file *m, struct file *file)
+ 		seq_printf(m, "name:\t%s\n", dmabuf->name);
+ 	spin_unlock(&dmabuf->name_lock);
+ }
+-
+-static int dma_buf_flush(struct file *file, fl_owner_t id)
+-{
+-	/* When dmabuf FD is closed we should unaccount it */
+-	dma_buf_unaccount_task(file->private_data, current);
+-	return 0;
+-}
+-
+ static const struct file_operations dma_buf_fops = {
+ 	.release	= dma_buf_file_release,
+ 	.mmap		= dma_buf_mmap_internal,
+@@ -1058,7 +1130,6 @@ static const struct file_operations dma_buf_fops = {
+ 	.unlocked_ioctl	= dma_buf_ioctl,
+ 	.compat_ioctl	= compat_ptr_ioctl,
+ 	.show_fdinfo	= dma_buf_show_fdinfo,
+-	.flush		= dma_buf_flush,
+ };
+ 
+ /*
+@@ -2073,7 +2144,7 @@ int dma_buf_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma,
+ 
+ 	ret = dmabuf->ops->mmap(dmabuf, vma);
+ 	if (!ret) {
+-		int err = dma_buf_account_task(dmabuf, current);
++		int err = dma_buf_account_task(dmabuf, vma->vm_mm->dmabuf_info);
+ 
+ 		if (err)
+ 			pr_err("dmabuf accounting failed during mmap operation, err %d\n", err);
+diff --git a/fs/exec.c b/fs/exec.c
+index cf487b0e49..6379232618 100644
+--- a/fs/exec.c
++++ b/fs/exec.c
+@@ -67,6 +67,7 @@
+ #include <linux/time_namespace.h>
+ #include <linux/user_events.h>
+ #include <linux/page_size_compat.h>
++#include <linux/dma-buf.h>
+ 
+ #include <linux/uaccess.h>
+ #include <asm/mmu_context.h>
+@@ -1250,6 +1251,7 @@ EXPORT_SYMBOL_GPL(__set_task_comm);
+ int begin_new_exec(struct linux_binprm * bprm)
+ {
+ 	struct task_struct *me = current;
++	struct files_struct *old_files;
+ 	int retval;
+ 
+ 	/* Once we are committed compute the creds */
+@@ -1273,11 +1275,22 @@ int begin_new_exec(struct linux_binprm * bprm)
+ 	 */
+ 	io_uring_task_cancel();
+ 
++	/*
++	 * unshare_files() may not do anything, but we still need to account dmabufs against the
++	 * new_dmabuf_info even if it doesn't. We need to keep track of the original files_struct
++	 * to handle task_dma_buf_info refcounting.
++	 */
++	old_files = me->files;
++
+ 	/* Ensure the files table is not shared. */
+ 	retval = unshare_files();
+ 	if (retval)
+ 		goto out;
+ 
++	retval = dma_buf_begin_new_exec(old_files);
++	if (retval)
++		goto out;
++
+ 	/*
+ 	 * Must be called _before_ exec_mmap() as bprm->mm is
+ 	 * not visible until then. Doing it here also ensures
+@@ -1301,6 +1314,14 @@ int begin_new_exec(struct linux_binprm * bprm)
+ 		goto out;
+ 
+ 	bprm->mm = NULL;
++	/*
++	 * New MM has just been installed. Use the task's new dmabuf_info (from
++	 * dma_buf_begin_new_exec) for the new mm_struct.
++	 */
++	if (IS_ENABLED(CONFIG_DMA_SHARED_BUFFER)) {
++		refcount_inc(&current->dmabuf_info->refcnt);
++		me->mm->dmabuf_info = current->dmabuf_info;
++	}
+ 
+ 	retval = exec_task_namespaces();
+ 	if (retval)
+diff --git a/fs/file.c b/fs/file.c
+index 17b3e2d0be..e7eb0023a9 100644
+--- a/fs/file.c
++++ b/fs/file.c
+@@ -335,6 +335,7 @@ struct files_struct *dup_fd(struct files_struct *oldf, struct fd_range *punch_ho
+ 	new_fdt->open_fds = newf->open_fds_init;
+ 	new_fdt->full_fds_bits = newf->full_fds_bits_init;
+ 	new_fdt->fd = &newf->fd_array[0];
++	newf->dmabuf_info = NULL;
+ 
+ 	spin_lock(&oldf->file_lock);
+ 	old_fdt = files_fdtable(oldf);
+@@ -434,6 +435,9 @@ static struct fdtable *close_files(struct files_struct * files)
+ 			if (set & 1) {
+ 				struct file * file = xchg(&fdt->fd[i], NULL);
+ 				if (file) {
++					if (is_dma_buf_file(file))
++						dma_buf_unaccount_task(file->private_data,
++								       files->dmabuf_info);
+ 					filp_close(file, files);
+ 					cond_resched();
+ 				}
+@@ -454,6 +458,7 @@ void put_files_struct(struct files_struct *files)
+ 		/* free the arrays if they are not embedded */
+ 		if (fdt != &files->fdtab)
+ 			__free_fdtable(fdt);
++		put_dmabuf_info(files->dmabuf_info);
+ 		kmem_cache_free(files_cachep, files);
+ 	}
+ }
+@@ -610,7 +615,7 @@ void fd_install(unsigned int fd, struct file *file)
+ 	struct fdtable *fdt;
+ 
+ 	if (is_dma_buf_file(file)) {
+-		int err = dma_buf_account_task(file->private_data, current);
++		int err = dma_buf_account_task(file->private_data, files->dmabuf_info);
+ 
+ 		if (err)
+ 			pr_err("dmabuf accounting failed during fd_install operation, err %d\n",
+@@ -658,6 +663,8 @@ static struct file *pick_file(struct files_struct *files, unsigned fd)
+ 	fd = array_index_nospec(fd, fdt->max_fds);
+ 	file = rcu_dereference_raw(fdt->fd[fd]);
+ 	if (file) {
++		if (is_dma_buf_file(file))
++			dma_buf_unaccount_task(file->private_data, files->dmabuf_info);
+ 		rcu_assign_pointer(fdt->fd[fd], NULL);
+ 		__put_unused_fd(files, fd);
+ 	}
+@@ -767,6 +774,15 @@ int __close_range(unsigned fd, unsigned max_fd, unsigned int flags)
+ 		fds = dup_fd(cur_fds, punch_hole);
+ 		if (IS_ERR(fds))
+ 			return PTR_ERR(fds);
++
++		/*
++		 * This is a new partial sharing relationship, since we have a new files_struct.
++		 * Since partial sharing is not supported for dmabuf accounting, we need to remove
++		 * the accounting info from the task. Leave the cur_fds->dmabuf_info so any existing
++		 * accounting can be unaccounted properly.
++		 */
++		put_dmabuf_info(current->dmabuf_info);
++		current->dmabuf_info = NULL;
+ 		/*
+ 		 * We used to share our file descriptor table, and have now
+ 		 * created a private one, make sure we're using it below.
+@@ -845,6 +861,8 @@ void do_close_on_exec(struct files_struct *files)
+ 			rcu_assign_pointer(fdt->fd[fd], NULL);
+ 			__put_unused_fd(files, fd);
+ 			spin_unlock(&files->file_lock);
++			if (is_dma_buf_file(file))
++				dma_buf_unaccount_task(file->private_data, files->dmabuf_info);
+ 			filp_close(file, files);
+ 			cond_resched();
+ 			spin_lock(&files->file_lock);
+@@ -1138,8 +1156,11 @@ __releases(&files->file_lock)
+ 		__clear_close_on_exec(fd, fdt);
+ 	spin_unlock(&files->file_lock);
+ 
+-	if (tofree)
++	if (tofree) {
++		if (is_dma_buf_file(tofree))
++			dma_buf_unaccount_task(tofree->private_data, files->dmabuf_info);
+ 		filp_close(tofree, files);
++	}
+ 
+ 	return fd;
+ 
+diff --git a/include/linux/dma-buf.h b/include/linux/dma-buf.h
+index 6a895ffd7a..f3615ac737 100644
+--- a/include/linux/dma-buf.h
++++ b/include/linux/dma-buf.h
+@@ -811,10 +811,11 @@ struct dma_buf *dma_buf_iter_next(struct dma_buf *dmbuf);
+ #ifdef CONFIG_DMA_SHARED_BUFFER
+ 
+ int is_dma_buf_file(struct file *file);
+-int dma_buf_account_task(struct dma_buf *dmabuf, struct task_struct *task);
+-void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_struct *task);
++int dma_buf_account_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info);
++void dma_buf_unaccount_task(struct dma_buf *dmabuf, struct task_dma_buf_info *dmabuf_info);
+ int copy_dmabuf_info(u64 clone_flags, struct task_struct *task);
+-void put_dmabuf_info(struct task_struct *task);
++void put_dmabuf_info(struct task_dma_buf_info *dmabuf_info);
++int dma_buf_begin_new_exec(struct files_struct *old_files);
+ 
+ #else /* CONFIG_DMA_SHARED_BUFFER */
+ 
+@@ -826,6 +827,7 @@ static inline void dma_buf_unaccount_task(struct dma_buf *dmabuf,
+ static inline int copy_dmabuf_info(u64 clone_flags,
+ 				   struct task_struct *task) { return 0; }
+ static inline void put_dmabuf_info(struct task_struct *task) {}
++int dma_buf_begin_new_exec(struct files_struct *old_files) { return 0; }
+ 
+ #endif /* CONFIG_DMA_SHARED_BUFFER */
+ 
+diff --git a/include/linux/fdtable.h b/include/linux/fdtable.h
+index fcff696860..ac5d3e5da7 100644
+--- a/include/linux/fdtable.h
++++ b/include/linux/fdtable.h
+@@ -55,6 +55,8 @@ struct files_struct {
+ 
+ 	struct fdtable __rcu *fdt;
+ 	struct fdtable fdtab;
++
++	struct task_dma_buf_info *dmabuf_info;
+   /*
+    * written part on a separate cache line in SMP
+    */
+diff --git a/include/linux/mm_types.h b/include/linux/mm_types.h
+index 2f0c6b5f93..0936e99320 100644
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -1012,6 +1012,7 @@ struct mm_struct {
+ 		} lru_gen;
+ #endif /* CONFIG_LRU_GEN */
+ 
++		struct task_dma_buf_info *dmabuf_info;
+ 		ANDROID_KABI_RESERVE(1);
+ 		ANDROID_BACKPORT_RESERVE(1);
+ 	} __randomize_layout;
+diff --git a/kernel/fork.c b/kernel/fork.c
+index 584a4f5aeb..0c55b4df7f 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -1002,7 +1002,7 @@ void __put_task_struct(struct task_struct *tsk)
+ 	WARN_ON(tsk == current);
+ 
+ 	trace_android_vh_put_task(tsk);
+-	put_dmabuf_info(tsk);
++	put_dmabuf_info(tsk->dmabuf_info);
+ 	io_uring_free(tsk);
+ 	cgroup_free(tsk);
+ 	task_numa_free(tsk, true);
+@@ -1387,6 +1387,7 @@ static inline void __mmput(struct mm_struct *mm)
+ 	exit_mmap(mm);
+ 	mm_put_huge_zero_page(mm);
+ 	set_mm_exe_file(mm, NULL);
++	put_dmabuf_info(mm->dmabuf_info);
+ 	if (!list_empty(&mm->mmlist)) {
+ 		spin_lock(&mmlist_lock);
+ 		list_del(&mm->mmlist);
+@@ -1721,6 +1722,7 @@ static struct mm_struct *dup_mm(struct task_struct *tsk,
+ 		goto fail_nomem;
+ 
+ 	memcpy(mm, oldmm, sizeof(*mm));
++	mm->dmabuf_info = NULL;
+ 
+ 	if (!mm_init(mm, tsk, mm->user_ns))
+ 		goto fail_nomem;
+@@ -2793,7 +2795,7 @@ __latent_entropy struct task_struct *copy_process(
+ 	write_unlock_irq(&tasklist_lock);
+ 	cgroup_cancel_fork(p, args);
+ bad_fork_cleanup_dmabuf:
+-	put_dmabuf_info(p);
++	put_dmabuf_info(p->dmabuf_info);
+ bad_fork_put_pidfd:
+ 	if (clone_flags & CLONE_PIDFD) {
+ 		fput(pidfile);
+@@ -3581,6 +3583,17 @@ int unshare_files(void)
+ 	old = task->files;
+ 	task_lock(task);
+ 	task->files = copy;
++
++	/*
++	 * This is a new partial sharing relationship for task, since we have a new
++	 * files_struct (but the MM is still used). Since partial sharing is not
++	 * supported for dmabuf accounting, we need to remove the accounting info
++	 * from the task. Leave the mm->dmabuf_info so any existing accounting can
++	 * be unaccounted properly. The fixup for this new files_struct happens
++	 * externally with appropriate locking.
++	 */
++	put_dmabuf_info(task->dmabuf_info);
++	task->dmabuf_info = NULL;
+ 	task_unlock(task);
+ 	put_files_struct(old);
+ 	return 0;
+diff --git a/mm/mmap.c b/mm/mmap.c
+index c786583e0a..b03226df86 100644
+--- a/mm/mmap.c
++++ b/mm/mmap.c
+@@ -148,7 +148,8 @@ static void remove_vma(struct vm_area_struct *vma, bool unreachable)
+ 	vma_close(vma);
+ 	if (vma->vm_file) {
+ 		if (is_dma_buf_file(vma->vm_file))
+-			dma_buf_unaccount_task(vma->vm_file->private_data, current);
++			dma_buf_unaccount_task(vma->vm_file->private_data,
++					       vma->vm_mm->dmabuf_info);
+ 		fput(vma->vm_file);
+ 	}
+ 	mpol_put(vma_policy(vma));
+@@ -2428,7 +2429,8 @@ int __split_vma(struct vma_iterator *vmi, struct vm_area_struct *vma,
+ 	if (new->vm_file) {
+ 		get_file(new->vm_file);
+ 		if (is_dma_buf_file(new->vm_file)) {
+-			int acct_err = dma_buf_account_task(new->vm_file->private_data, current);
++			int acct_err = dma_buf_account_task(new->vm_file->private_data,
++							    new->vm_mm->dmabuf_info);
+ 
+ 			if (acct_err)
+ 				pr_err("failed to account dmabuf, err %d\n", acct_err);

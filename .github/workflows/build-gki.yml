@@ -3,7 +3,8 @@ name: Build GKI kernels
 # gki/build.sh, the same script local builds run, stops unless the kernel version, config and
 # module CRCs are the stock ROM's. Each target leaves gki-<target>-<version>.Image.xz + .json,
 # which Release attaches and the Manager installs (camd gki install-kernel). A target with "fixes"
-# has a second job: the same kernel with Google's later fixes, gkifix-<target>-<version>.*.
+# has a second job: the same kernel with Google's later fixes, gkifix-<target>-<version>.*, unless
+# they say "release": false (gki/ci_matrix.py).
 on:
   workflow_call:
   workflow_dispatch:
@@ -16,12 +17,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: gki/targets.json
+          sparse-checkout: gki
       - id: set
         run: |
-          # a ROM with another target's kernel (same_kernel_as) comes out of that target's job
-          include=$(jq -c '[.targets[] | select(.same_kernel_as == null)
-            | {id, name: .id, flag: ""}, (select(.fixes) | {id, name: "\(.id)-fixed", flag: "--fixed"})]' gki/targets.json)
+          include=$(python3 gki/ci_matrix.py)
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "$include"
 

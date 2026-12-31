@@ -172,6 +172,25 @@ class CheckFixesTest(unittest.TestCase):
         self.assertIn(f"- [`{A[:12]}`](https://git.kernel.org/stable/c/{A}) CVE-1: mm: x (6.12.40)", body)
         self.assertIn(f"CVE list read up to `{B}`", body)
 
+    def test_join_puts_the_targets_in_one_issue(self):
+        self.assertEqual(check_fixes.join([("GKI a: 1", "x\n")]), ("GKI a: 1", "x\n"))
+        title, body = check_fixes.join([("GKI a: 1", "x\n"), ("GKI b: 2", "y\n")])
+        self.assertEqual(title, "GKI a: 1; GKI b: 2")
+        self.assertEqual(body, "## GKI a: 1\n\nx\n\n## GKI b: 2\n\ny\n")
+
+    def test_every_target_with_fixes_is_checked_and_only_those_with_news_reported(self):
+        targets = [{"id": "a", "fixes": {}}, {"id": "b"}, {"id": "c", "fixes": {}}]
+        with tempfile.TemporaryDirectory() as d, \
+                mock.patch.object(check_fixes, "check", side_effect=[None, ("GKI c: 1", "x\n")]) as check:
+            self.assertEqual(check_fixes.run(targets, [], None, d), 0)
+            self.assertEqual([c.args[0]["id"] for c in check.call_args_list], ["a", "c"])
+            with open(os.path.join(d, "title"), encoding="utf-8") as f:
+                self.assertEqual(f.read(), "GKI c: 1\n")
+        with mock.patch.object(check_fixes, "check", return_value=None) as check:
+            self.assertEqual(check_fixes.run(targets, ["c"], None, None), 0)
+            self.assertEqual([c.args[0]["id"] for c in check.call_args_list], ["c"])
+            self.assertRaises(SystemExit, check_fixes.run, targets, ["b"], None, None)
+
 
 if __name__ == "__main__":
     unittest.main()

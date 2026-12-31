@@ -12,7 +12,8 @@
     "stock_kernel_sha256 with the kernel in its boot partition. Listing it adds remove-lkm.",
     "fixes: patches from Google's later branch for the second variant (build.sh --fixed), applied in",
     "name order; branch: that branch, read by check_fixes.py; beta: the Manager offers it only with",
-    "beta updates on."
+    "beta updates on; release: false until the series has booted on its device: CI leaves it out, so",
+    "no release carries it (gki/ci_matrix.py)."
   ],
   "targets": [
     {
@@ -46,6 +47,7 @@
       "model": "TB522FU",
       "rom": "2.0.15.026",
       "manifest": "gki/y900g4-026/manifest.xml",
+      "fixes": { "dir": "gki/y900g4-026/fixes", "branch": "android15-6.6-2025-10", "beta": true, "release": false },
       "manifest_branch": "common-android15-6.6-2025-10",
       "google_bid": "14350911",
       "build_timestamp": "Wed Oct 29 03:52:55 UTC 2025",

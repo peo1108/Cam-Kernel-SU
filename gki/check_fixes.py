@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Lists the commits of Google's kernel branch that the fixed series may still need: neither in it
 nor written down in its NOTES.md. Run it before a new series is released; upstream-watch.yml runs
-it every day.
+it every day. Without a target it checks each one that has fixes.
 
-    python3 gki/check_fixes.py [target] [--cves <vulns clone>] [--out <dir>]
+    python3 gki/check_fixes.py [target ...] [--cves <vulns clone>] [--out <dir>]
 
 Four lists:
 - commits that touch a file of the series. Android's own follow-ups carry no "Fixes:" tag, so a
@@ -12,7 +12,7 @@ Four lists:
 - with --cves, commits that fix a CVE in code built into the Image (the target's built_files.txt).
   A CVE can be assigned long after the fix, so the whole branch is read every time. The clone is
   https://git.kernel.org/pub/scm/linux/security/vulns.git (cve/published/*/*.sha1).
-- with --cves, fixes of the stable branch (6.12.y) that Google's branch does not have. Google takes
+- with --cves, fixes of the stable branch (6.12.y, 6.6.y) that Google's branch does not have. Google takes
   only a few of them: 2,370 CVEs in built-in code were missing on 2026-12-23. Listed are the CVEs
   published after the commit of the clone that NOTES.md names ("CVE list read up to `<hash>`"), in
   code an app without root or a plugged-in device reaches and of a kind that crashes, hangs or loses
@@ -240,14 +240,8 @@ def report(target, branch, fixes, companions, stable=(), head=None, follow=(), t
     return f"GKI {target['id']}: {', '.join(parts)} commit(s) to read", "\n".join(body) + "\n"
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("target", nargs="?", default="y700g5-088")
-    ap.add_argument("--cves", help="a clone of the kernel's vulns.git")
-    ap.add_argument("--out", help="write title and body.md for an issue here")
-    args = ap.parse_args()
-    with open(os.path.join(HERE, "targets.json"), encoding="utf-8") as f:
-        target = next(t for t in json.load(f)["targets"] if t["id"] == args.target)
+def check(target, cves_dir=None):
+    """Prints what is left to read for one target; its issue (title, body), or None."""
     folder = os.path.join(HERE, "..", target["fixes"]["dir"])
     patches = []
     for name in sorted(os.listdir(folder)):
@@ -257,7 +251,7 @@ def main():
     with open(os.path.join(folder, "NOTES.md"), encoding="utf-8") as f:
         text = f.read()
     notes, since = skipped(text), read_up_to(text)
-    cves = read_cves(args.cves) if args.cves else {}
+    cves = read_cves(cves_dir) if cves_dir else {}
     branch = target["fixes"]["branch"]
     ref = f"refs/heads/{branch}"
     base = re.search(r"-g([0-9a-f]{12})-", target["release"]).group(1)
@@ -268,13 +262,13 @@ def main():
     in_series = included(patches)
     fixes, stable, head = [], [], None
     if cves:
-        with open(os.path.join(HERE, args.target, "built_files.txt"), encoding="utf-8") as f:
+        with open(os.path.join(HERE, target["id"], "built_files.txt"), encoding="utf-8") as f:
             built = set(f.read().split())
         fixes = with_cve(missing(log, in_series, notes, in_rom), cves, built)
         if since:
             known = in_series | in_rom | frozenset().union(*({c.hash} | c.origins for c in log))
-            head = git(args.cves, "rev-parse", "HEAD").strip()
-            stable = [(c, i) for c, i in stable_fixes(args.cves, since, target["release"].split("-")[0], built, known)
+            head = git(cves_dir, "rev-parse", "HEAD").strip()
+            stable = [(c, i) for c, i in stable_fixes(cves_dir, since, target["release"].split("-")[0], built, known)
                       if missing([c], set(), notes)]
     follow, tip, stable_since = [], None, read_up_to(text, "Stable branch")
     if stable_since:
@@ -285,17 +279,9 @@ def main():
     near = [c for c in log if c.files & files]
     companions = [c for c in missing(near, in_series, notes) if c.hash not in listed]
 
-    print(f"{len(patches)} patches, {len(log)} commits on {branch}, {len(near)} touch their files, "
+    print(f"{target['id']}: {len(patches)} patches, {len(log)} commits on {branch}, {len(near)} touch their files, "
           f"{len(notes)} noted; to read: {len(fixes)} with a CVE, {len(companions)} others, "
           f"{len(stable)} in stable only, {len(follow)} correcting the series", file=sys.stderr)
-    if args.out:
-        os.makedirs(args.out, exist_ok=True)
-        if fixes or companions or stable or follow:
-            title, body = report(target, branch, fixes, companions, stable, head, follow, tip)
-            for name, text in (("title", title + "\n"), ("body.md", body)):
-                with open(os.path.join(args.out, name), "w", encoding="utf-8", newline="\n") as f:
-                    f.write(text)
-        return 0
     for c, ids in fixes:
         print(c.hash[:12], c.date, ",".join(ids), c.subject)
     for c in companions:
@@ -304,7 +290,44 @@ def main():
         print(c.hash[:12], c.date, ",".join(ids), c.subject)
     for c in follow:
         print(c.hash[:12], c.date, c.subject)
-    return 1 if fixes or companions or stable or follow else 0
+    if fixes or companions or stable or follow:
+        return report(target, branch, fixes, companions, stable, head, follow, tip)
+    return None
+
+
+def join(reports):
+    """One issue for all targets: upstream-watch.yml keeps one per project."""
+    if len(reports) == 1:
+        return reports[0]
+    return "; ".join(t for t, _ in reports), "\n".join(f"## {t}\n\n{b}" for t, b in reports)
+
+
+def run(targets, ids, cves_dir, out):
+    chosen = [t for t in targets if "fixes" in t and (not ids or t["id"] in ids)]
+    unknown = set(ids) - {t["id"] for t in chosen}
+    if unknown:
+        raise SystemExit(f"no fixes in targets.json: {', '.join(sorted(unknown))}")
+    reports = [r for r in [check(t, cves_dir) for t in chosen] if r]
+    if not out:
+        return 1 if reports else 0
+    os.makedirs(out, exist_ok=True)
+    if reports:
+        title, body = join(reports)
+        for name, text in (("title", title + "\n"), ("body.md", body)):
+            with open(os.path.join(out, name), "w", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("target", nargs="*", help="default: every target with fixes")
+    ap.add_argument("--cves", help="a clone of the kernel's vulns.git")
+    ap.add_argument("--out", help="write title and body.md for an issue here")
+    args = ap.parse_args()
+    with open(os.path.join(HERE, "targets.json"), encoding="utf-8") as f:
+        targets = json.load(f)["targets"]
+    return run(targets, args.target, args.cves, args.out)
 
 
 if __name__ == "__main__":

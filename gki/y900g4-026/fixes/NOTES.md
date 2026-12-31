@@ -17,7 +17,7 @@ not ported.
 
 ## Checked without a device
 
-Build 33475 (2026-12-31): `/proc/version`, config and `vmlinux.symvers` equal the ROM's, no compiler warning.
+Build 33479 (2026-12-31, all 208 patches): `/proc/version`, config and `vmlinux.symvers` equal the ROM's, no compiler warning.
 `scripts/qemu_gki_stress.sh`: PASS for it and for the plain 33398, no wrong result, no kernel complaint. QEMU has no
 Android and no vendor module, and does not reach most of the patched code.
 

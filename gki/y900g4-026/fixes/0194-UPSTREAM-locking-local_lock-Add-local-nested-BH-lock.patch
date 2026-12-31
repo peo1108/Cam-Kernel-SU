@@ -1,0 +1,157 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+Date: Thu, 20 Jun 2024 15:21:52 +0200
+Subject: [PATCH] UPSTREAM: locking/local_lock: Add local nested BH locking
+ infrastructure.
+
+Add local_lock_nested_bh() locking. It is based on local_lock_t and the
+naming follows the preempt_disable_nested() example.
+
+For !PREEMPT_RT + !LOCKDEP it is a per-CPU annotation for locking
+assumptions based on local_bh_disable(). The macro is optimized away
+during compilation.
+For !PREEMPT_RT + LOCKDEP the local_lock_nested_bh() is reduced to
+the usual lock-acquire plus lockdep_assert_in_softirq() - ensuring that
+BH is disabled.
+
+For PREEMPT_RT local_lock_nested_bh() acquires the specified per-CPU
+lock. It does not disable CPU migration because it relies on
+local_bh_disable() disabling CPU migration.
+With LOCKDEP it performans the usual lockdep checks as with !PREEMPT_RT.
+Due to include hell the softirq check has been moved spinlock.c.
+
+The intention is to use this locking in places where locking of a per-CPU
+variable relies on BH being disabled. Instead of treating disabled
+bottom halves as a big per-CPU lock, PREEMPT_RT can use this to reduce
+the locking scope to what actually needs protecting.
+A side effect is that it also documents the protection scope of the
+per-CPU variables.
+
+Acked-by: Peter Zijlstra (Intel) <peterz@infradead.org>
+Reviewed-by: Thomas Gleixner <tglx@linutronix.de>
+Change-Id: I622a904db6d2c9c65a33706a1bc78bb260307465
+Signed-off-by: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+Link: https://patch.msgid.link/20240620132727.660738-3-bigeasy@linutronix.de
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+(cherry picked from commit c5bcab7558220bbad8bd4863576afd1b340ce29f)
+Bug: 470809823
+Signed-off-by: T.J. Mercier <tjmercier@google.com>
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 0ec9330d2cea375a89b70eb6983997ae18e0a10e)
+---
+ include/linux/local_lock.h          | 10 ++++++++++
+ include/linux/local_lock_internal.h | 31 +++++++++++++++++++++++++++++
+ include/linux/lockdep.h             |  3 +++
+ kernel/locking/spinlock.c           |  8 ++++++++
+ 4 files changed, 52 insertions(+)
+
+diff --git a/include/linux/local_lock.h b/include/linux/local_lock.h
+index 82366a37f4..091dc0b6bd 100644
+--- a/include/linux/local_lock.h
++++ b/include/linux/local_lock.h
+@@ -62,4 +62,14 @@ DEFINE_LOCK_GUARD_1(local_lock_irqsave, local_lock_t __percpu,
+ 		    local_unlock_irqrestore(_T->lock, _T->flags),
+ 		    unsigned long flags)
+ 
++#define local_lock_nested_bh(_lock)				\
++	__local_lock_nested_bh(_lock)
++
++#define local_unlock_nested_bh(_lock)				\
++	__local_unlock_nested_bh(_lock)
++
++DEFINE_GUARD(local_lock_nested_bh, local_lock_t __percpu*,
++	     local_lock_nested_bh(_T),
++	     local_unlock_nested_bh(_T))
++
+ #endif
+diff --git a/include/linux/local_lock_internal.h b/include/linux/local_lock_internal.h
+index 975e33b793..8dd71fbbb6 100644
+--- a/include/linux/local_lock_internal.h
++++ b/include/linux/local_lock_internal.h
+@@ -62,6 +62,17 @@ do {								\
+ 	local_lock_debug_init(lock);				\
+ } while (0)
+ 
++#define __spinlock_nested_bh_init(lock)				\
++do {								\
++	static struct lock_class_key __key;			\
++								\
++	debug_check_no_locks_freed((void *)lock, sizeof(*lock));\
++	lockdep_init_map_type(&(lock)->dep_map, #lock, &__key,  \
++			      0, LD_WAIT_CONFIG, LD_WAIT_INV,	\
++			      LD_LOCK_NORMAL);			\
++	local_lock_debug_init(lock);				\
++} while (0)
++
+ #define __local_lock(lock)					\
+ 	do {							\
+ 		preempt_disable();				\
+@@ -98,6 +109,15 @@ do {								\
+ 		local_irq_restore(flags);			\
+ 	} while (0)
+ 
++#define __local_lock_nested_bh(lock)				\
++	do {							\
++		lockdep_assert_in_softirq();			\
++		local_lock_acquire(this_cpu_ptr(lock));	\
++	} while (0)
++
++#define __local_unlock_nested_bh(lock)				\
++	local_lock_release(this_cpu_ptr(lock))
++
+ #else /* !CONFIG_PREEMPT_RT */
+ 
+ /*
+@@ -138,4 +158,15 @@ typedef spinlock_t local_lock_t;
+ 
+ #define __local_unlock_irqrestore(lock, flags)	__local_unlock(lock)
+ 
++#define __local_lock_nested_bh(lock)				\
++do {								\
++	lockdep_assert_in_softirq_func();			\
++	spin_lock(this_cpu_ptr(lock));				\
++} while (0)
++
++#define __local_unlock_nested_bh(lock)				\
++do {								\
++	spin_unlock(this_cpu_ptr((lock)));			\
++} while (0)
++
+ #endif /* CONFIG_PREEMPT_RT */
+diff --git a/include/linux/lockdep.h b/include/linux/lockdep.h
+index 919a5cb636..9a1aafb9dc 100644
+--- a/include/linux/lockdep.h
++++ b/include/linux/lockdep.h
+@@ -657,6 +657,8 @@ do {									\
+ 		     (!in_softirq() || in_irq() || in_nmi()));		\
+ } while (0)
+ 
++extern void lockdep_assert_in_softirq_func(void);
++
+ #else
+ # define might_lock(lock) do { } while (0)
+ # define might_lock_read(lock) do { } while (0)
+@@ -670,6 +672,7 @@ do {									\
+ # define lockdep_assert_preemption_enabled() do { } while (0)
+ # define lockdep_assert_preemption_disabled() do { } while (0)
+ # define lockdep_assert_in_softirq() do { } while (0)
++# define lockdep_assert_in_softirq_func() do { } while (0)
+ #endif
+ 
+ #ifdef CONFIG_PROVE_RAW_LOCK_NESTING
+diff --git a/kernel/locking/spinlock.c b/kernel/locking/spinlock.c
+index 8475a0794f..438c6086d5 100644
+--- a/kernel/locking/spinlock.c
++++ b/kernel/locking/spinlock.c
+@@ -413,3 +413,11 @@ notrace int in_lock_functions(unsigned long addr)
+ 	&& addr < (unsigned long)__lock_text_end;
+ }
+ EXPORT_SYMBOL(in_lock_functions);
++
++#if defined(CONFIG_PROVE_LOCKING) && defined(CONFIG_PREEMPT_RT)
++void notrace lockdep_assert_in_softirq_func(void)
++{
++	lockdep_assert_in_softirq();
++}
++EXPORT_SYMBOL(lockdep_assert_in_softirq_func);
++#endif

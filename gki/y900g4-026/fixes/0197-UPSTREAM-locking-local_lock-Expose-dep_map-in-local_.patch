@@ -1,0 +1,59 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alexei Starovoitov <ast@kernel.org>
+Date: Wed, 3 Sep 2025 14:59:43 +0200
+Subject: [PATCH] UPSTREAM: locking/local_lock: Expose dep_map in
+ local_trylock_t.
+
+lockdep_is_held() macro assumes that "struct lockdep_map dep_map;"
+is a top level field of any lock that participates in LOCKDEP.
+Make it so for local_trylock_t.
+
+Reviewed-by: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+Signed-off-by: Alexei Starovoitov <ast@kernel.org>
+Reviewed-by: Harry Yoo <harry.yoo@oracle.com>
+Reviewed-by: Suren Baghdasaryan <surenb@google.com>
+Signed-off-by: Vlastimil Babka <vbabka@suse.cz>
+(cherry picked from commit 212b0f07cf021575ec25e0b2336df77c7a4d2e68)
+Bug: 470809823
+Change-Id: I1a5d55ab59db67a6490aad3bee48286217981703
+Signed-off-by: T.J. Mercier <tjmercier@google.com>
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit ca699bb87e714eb1833cf85be223910894b5771c)
+---
+ include/linux/local_lock_internal.h | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/include/linux/local_lock_internal.h b/include/linux/local_lock_internal.h
+index bf2bf40d7b..29df45f958 100644
+--- a/include/linux/local_lock_internal.h
++++ b/include/linux/local_lock_internal.h
+@@ -17,7 +17,10 @@ typedef struct {
+ 
+ /* local_trylock() and local_trylock_irqsave() only work with local_trylock_t */
+ typedef struct {
+-	local_lock_t	llock;
++#ifdef CONFIG_DEBUG_LOCK_ALLOC
++	struct lockdep_map	dep_map;
++	struct task_struct	*owner;
++#endif
+ 	u8		acquired;
+ } local_trylock_t;
+ 
+@@ -31,7 +34,7 @@ typedef struct {
+ 	.owner = NULL,
+ 
+ # define LOCAL_TRYLOCK_DEBUG_INIT(lockname)		\
+-	.llock = { LOCAL_LOCK_DEBUG_INIT((lockname).llock) },
++	LOCAL_LOCK_DEBUG_INIT(lockname)
+ 
+ static inline void local_lock_acquire(local_lock_t *l)
+ {
+@@ -81,7 +84,7 @@ do {								\
+ 	local_lock_debug_init(lock);				\
+ } while (0)
+ 
+-#define __local_trylock_init(lock) __local_lock_init(lock.llock)
++#define __local_trylock_init(lock) __local_lock_init((local_lock_t *)lock)
+ 
+ #define __spinlock_nested_bh_init(lock)				\
+ do {								\

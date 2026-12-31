@@ -48,7 +48,7 @@ Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/fs/eventpoll.c b/fs/eventpoll.c
-index 64de2feb70..fa44873152 100644
+index 64de2feb70..72d6df56c6 100644
 --- a/fs/eventpoll.c
 +++ b/fs/eventpoll.c
 @@ -1751,10 +1751,17 @@ static int ep_send_events(struct eventpoll *ep,
@@ -62,10 +62,10 @@ index 64de2feb70..fa44873152 100644
  	 */
 -	if (fatal_signal_pending(current))
 +	if (fatal_signal_pending(current)) {
-+		spin_lock_irq(&ep->lock);
++		write_lock_irq(&ep->lock);
 +		if (!list_empty(&ep->rdllist))
 +			wake_up(&ep->wq);
-+		spin_unlock_irq(&ep->lock);
++		write_unlock_irq(&ep->lock);
  		return -EINTR;
 +	}
  

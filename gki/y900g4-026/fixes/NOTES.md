@@ -1,6 +1,6 @@
 # Notes on the fixed series of the Y900
 
-192 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 come from
+197 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
 `android15-6.6-2025-10`, the very branch the ROM was built from, which Google still fixes (220 commits after the ROM
 on 2026-12-31). The rest comes from the stable branch (`linux-6.6.y`, 6.6.103 to 6.6.167), except 0188-0190, which are
 the Y700's (`y700g5-088/fixes`) for code Android backported from newer kernels and 6.6.y therefore never fixes.
@@ -16,9 +16,10 @@ not ported.
 
 ## Edited by hand
 
-`BACKPORT:` in the subject of 0173-0192. Patches of the Google branch are unchanged, but their symbol list and ABI
+`BACKPORT:` in the subject of 0173-0192 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI
 files (`android/`) are left out.
 
+- 0163: `ep->lock` is an rwlock here, so `write_lock_irq()` instead of `spin_lock_irq()`.
 - 0173, 0174, 0178, 0179: only the code around the change differs. 0179 keeps `RMAP_EXCLUSIVE`.
 - 0175: the `brelse()` goes before the length check that 0093 added.
 - 0176: without the `mc_assert_locked()` lines, which this kernel does not have.
@@ -34,6 +35,8 @@ The per-process dma-buf accounting is one set: "Don't use current pointer", "ABI
 duplicate", "Fix !CONFIG_DMA_SHARED_BUFFER", "Clear task dmabuf_info on unshare", "Introduce get_dmabuf_info",
 "read task_dma_buf_info under task lock" and the four of 2026-05-12. Without the first an app can use freed memory by
 `fork`. The new pointers sit in a reserved slot of `mm_struct` and a hole of `files_struct`.
+
+0027 needs 0193-0197 (`local_trylock()`): without them `dma-buf.c` does not compile.
 
 0108 with 0184 (its backport returned with the mutex held), 0116 with 0189, 0128 with 0134,
 0133 with 0152, 0147 with 0148, 0129 with 0162, 0115 with 0121 and 0173. 0185 and 0186 correct patches the ROM already has.
@@ -100,11 +103,6 @@ code built into the Image, and is neither in it nor on a line below.
 - `7d2156150182` not built into the Image (a module or another device) (2026-05-05 UPSTREAM: nfc: llcp: add missing return after LLCP_CLOSED checks)
 - `b69202b7fea1` not built into the Image (a module or another device) (2026-05-05 UPSTREAM: tipc: fix double-free in tipc_buf_append())
 - `679be9831d2e` skips an optimisation in ELF padding, no bug behind it (2026-05-07 ANDROID: 16K: skip fault-around in ELF segment padding holes)
-- `9fe8b23b890a` not built into the Image (a module or another device) (2026-05-12 UPSTREAM: locking/local_lock: Introduce guard definition for local_lock.)
-- `0ec9330d2cea` new locking helpers, nothing in the series uses them (2026-05-12 UPSTREAM: locking/local_lock: Add local nested BH locking infrastructure.)
-- `34685ec2f1a3` new locking helpers, nothing in the series uses them (2026-05-12 UPSTREAM: locking/local_lock: Introduce localtry_lock_t)
-- `3df1d225a4df` new locking helpers, nothing in the series uses them (2026-05-12 BACKPORT: locking/local_lock, mm: replace localtry_ helpers with local_trylock_t type)
-- `ca699bb87e71` new locking helpers, nothing in the series uses them (2026-05-12 UPSTREAM: locking/local_lock: Expose dep_map in local_trylock_t.)
 - `9ded078603af` not built into the Image (a module or another device) (2026-05-21 UPSTREAM: nfc: llcp: Fix use-after-free in llcp_sock_release())
 - `46d66e0c1def` not built into the Image (a module or another device) (2026-05-21 UPSTREAM: nfc: llcp: Fix use-after-free race in nfc_llcp_recv_cc())
 - `9d15740abd26` not built into the Image (a module or another device) (2026-06-15 BACKPORT: l2tp: improve tunnel/session refcount helpers)

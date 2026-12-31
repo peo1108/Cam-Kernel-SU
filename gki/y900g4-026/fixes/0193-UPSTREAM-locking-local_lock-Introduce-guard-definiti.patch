@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+Date: Thu, 20 Jun 2024 15:21:51 +0200
+Subject: [PATCH] UPSTREAM: locking/local_lock: Introduce guard definition for
+ local_lock.
+
+Introduce lock guard definition for local_lock_t. There are no users
+yet.
+
+Acked-by: Peter Zijlstra (Intel) <peterz@infradead.org>
+Reviewed-by: Thomas Gleixner <tglx@linutronix.de>
+Change-Id: Id0e52b7ee42ed37ff54be0f0f852599879e0bf28
+Signed-off-by: Sebastian Andrzej Siewior <bigeasy@linutronix.de>
+Link: https://patch.msgid.link/20240620132727.660738-2-bigeasy@linutronix.de
+Signed-off-by: Jakub Kicinski <kuba@kernel.org>
+(cherry picked from commit 07e4fd4c0592ad57fe4c5033393d30362dbfaa5d)
+Bug: 470809823
+Signed-off-by: T.J. Mercier <tjmercier@google.com>
+Signed-off-by: Lee Jones <joneslee@google.com>
+(cherry picked from commit 9fe8b23b890a25c3c0e817fe0c6c7517d023597d)
+---
+ include/linux/local_lock.h | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/include/linux/local_lock.h b/include/linux/local_lock.h
+index e55010fa73..82366a37f4 100644
+--- a/include/linux/local_lock.h
++++ b/include/linux/local_lock.h
+@@ -51,4 +51,15 @@
+ #define local_unlock_irqrestore(lock, flags)			\
+ 	__local_unlock_irqrestore(lock, flags)
+ 
++DEFINE_GUARD(local_lock, local_lock_t __percpu*,
++	     local_lock(_T),
++	     local_unlock(_T))
++DEFINE_GUARD(local_lock_irq, local_lock_t __percpu*,
++	     local_lock_irq(_T),
++	     local_unlock_irq(_T))
++DEFINE_LOCK_GUARD_1(local_lock_irqsave, local_lock_t __percpu,
++		    local_lock_irqsave(_T->lock, _T->flags),
++		    local_unlock_irqrestore(_T->lock, _T->flags),
++		    unsigned long flags)
++
+ #endif

@@ -142,7 +142,8 @@
     <string name="gki_variant_standard">Thường</string>
     <string name="gki_variant_fixed">Vá lỗi</string>
     <string name="gki_variant_standard_summary">Kernel gốc của ROM, giữ nguyên.</string>
-    <string name="gki_variant_fixed_summary">Kernel của ROM, thêm bản vá bảo mật và chống khựng của Google.</string>
+    <string name="gki_variant_fixed_summary">Kernel của ROM, thêm các bản vá bảo mật và sửa lỗi mới hơn.</string>
+    <string name="gki_variant_fixed_summary_stutter">Kernel của ROM, thêm bản vá bảo mật và chống khựng của Google.</string>
     <string name="gki_patch_file_summary">File boot.img gốc; file đã vá lưu vào Download, không ghi vào máy</string>
     <string name="gki_patch_download_summary">Link OTA đầy đủ hoặc ROM gốc; chỉ lấy boot ra để vá</string>
     <string name="gki_direct_install">Cam %1$d cho ROM %2$s. LKM tự tắt.</string>

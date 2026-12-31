@@ -1,5 +1,7 @@
 package cam.caesar.vn.gki
 
+import androidx.annotation.StringRes
+import cam.caesar.vn.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -65,6 +67,17 @@ data class GkiKernelInfo(
 
 /** ro.product.model of the devices in gki/targets.json: the Install page has a GKI side on these. */
 val GKI_MODELS = setOf("TB323FU", "TB522FU", "TB324ZC")
+
+/** Models whose fixed kernel also has the patches against stutter: the Y900's series for 6.6 does not. */
+private val STUTTER_FIX_MODELS = setOf("TB323FU")
+
+/** What the variant is, for the Install page on [model] (Build.MODEL). */
+@StringRes
+fun GkiVariant.summaryRes(model: String): Int = when {
+    this == GkiVariant.Standard -> R.string.gki_variant_standard_summary
+    model in STUTTER_FIX_MODELS -> R.string.gki_variant_fixed_summary_stutter
+    else -> R.string.gki_variant_fixed_summary
+}
 
 /** What the device says: ro.product.model, ro.build.display.id, uname -r. */
 data class GkiDevice(val model: String, val displayId: String, val release: String) {

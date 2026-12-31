@@ -1,5 +1,6 @@
 package cam.caesar.vn.gki
 
+import cam.caesar.vn.R
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -315,6 +316,15 @@ class GkiCatalogTest {
             mapOf(33400L to true, 33390L to false),
             parseGkiBuilds(json, includePrereleases = true).associate { it.camVersion to it.prerelease },
         )
+    }
+
+    @Test
+    fun onlyTheY700Gen5IsToldOfStutterFixes() {
+        assertEquals(R.string.gki_variant_fixed_summary_stutter, GkiVariant.Fixed.summaryRes("TB323FU"))
+        for (model in GKI_MODELS - "TB323FU") {
+            assertEquals(R.string.gki_variant_fixed_summary, GkiVariant.Fixed.summaryRes(model))
+        }
+        assertEquals(R.string.gki_variant_standard_summary, GkiVariant.Standard.summaryRes("TB323FU"))
     }
 
     @Test

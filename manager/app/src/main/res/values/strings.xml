@@ -198,7 +198,8 @@
     <string name="gki_variant_standard">Standard</string>
     <string name="gki_variant_fixed">Patched</string>
     <string name="gki_variant_standard_summary">The ROM\'s own kernel, unchanged.</string>
-    <string name="gki_variant_fixed_summary">The ROM\'s kernel with Google\'s later security and stutter fixes.</string>
+    <string name="gki_variant_fixed_summary">The ROM\'s kernel with later security and bug fixes.</string>
+    <string name="gki_variant_fixed_summary_stutter">The ROM\'s kernel with Google\'s later security and stutter fixes.</string>
     <string name="gki_patch_file_summary">Stock boot.img; the patched image goes to Download, nothing is flashed</string>
     <string name="gki_patch_download_summary">Full OTA or factory image link; only its boot image is patched</string>
     <string name="gki_direct_install">Cam %1$d for ROM %2$s. The LKM steps aside.</string>

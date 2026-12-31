@@ -1,5 +1,6 @@
 package cam.caesar.vn.ui.screen.install
 
+import android.os.Build
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import cam.caesar.vn.gki.GkiVariant
 import cam.caesar.vn.gki.RootInstall
 import cam.caesar.vn.gki.RootNote
 import cam.caesar.vn.gki.messageRes
+import cam.caesar.vn.gki.summaryRes
 import cam.caesar.vn.ui.component.dialog.rememberConfirmDialog
 import cam.caesar.vn.ui.component.glass.GlassCard
 import cam.caesar.vn.ui.component.glass.GlassSegmentedControl
@@ -103,12 +105,7 @@ internal fun GkiVariantCard(selected: GkiVariant, onSelect: (GkiVariant) -> Unit
                 color = MiuixTheme.colorScheme.onSurface,
             )
             Text(
-                text = stringResource(
-                    when (selected) {
-                        GkiVariant.Standard -> R.string.gki_variant_standard_summary
-                        GkiVariant.Fixed -> R.string.gki_variant_fixed_summary
-                    }
-                ),
+                text = stringResource(selected.summaryRes(Build.MODEL)),
                 fontSize = MiuixTheme.textStyles.body2.fontSize,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )

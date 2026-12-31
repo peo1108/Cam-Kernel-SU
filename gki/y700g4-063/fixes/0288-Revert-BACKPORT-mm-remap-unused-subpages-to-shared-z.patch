@@ -1,0 +1,234 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Kalesh Singh <kaleshsingh@google.com>
+Date: Fri, 29 Aug 2025 15:29:17 -0700
+Subject: [PATCH] Revert "BACKPORT: mm: remap unused subpages to shared
+ zeropage when splitting isolated thp"
+
+This reverts commit d826c844824e499a6484eef0b46a45a02a410289.
+
+Bug: 441162816
+Bug: 440981436
+Change-Id: I140eb7773120931641da1c5bbdf0854d66aa3209
+Signed-off-by: Kalesh Singh <kaleshsingh@google.com>
+(cherry picked from commit a0c81e0d5aa424ca6897c43096971c7d5769b899)
+---
+ include/linux/rmap.h |  7 +----
+ mm/huge_memory.c     |  8 ++---
+ mm/migrate.c         | 70 +++++---------------------------------------
+ mm/migrate_device.c  |  4 +--
+ 4 files changed, 15 insertions(+), 74 deletions(-)
+
+diff --git a/include/linux/rmap.h b/include/linux/rmap.h
+index ce92efef05..30491e14c3 100644
+--- a/include/linux/rmap.h
++++ b/include/linux/rmap.h
+@@ -742,12 +742,7 @@ int folio_mkclean(struct folio *);
+ int pfn_mkclean_range(unsigned long pfn, unsigned long nr_pages, pgoff_t pgoff,
+ 		      struct vm_area_struct *vma);
+ 
+-enum rmp_flags {
+-	RMP_LOCKED		= 1 << 0,
+-	RMP_USE_SHARED_ZEROPAGE	= 1 << 1,
+-};
+-
+-void remove_migration_ptes(struct folio *src, struct folio *dst, int flags);
++void remove_migration_ptes(struct folio *src, struct folio *dst, bool locked);
+ 
+ int page_mapped_in_vma(struct page *page, struct vm_area_struct *vma);
+ 
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 85701bcfb4..049b7a6404 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -2984,7 +2984,7 @@ bool unmap_huge_pmd_locked(struct vm_area_struct *vma, unsigned long addr,
+ 	return __discard_anon_folio_pmd_locked(vma, addr, pmdp, folio);
+ }
+ 
+-static void remap_page(struct folio *folio, unsigned long nr, int flags)
++static void remap_page(struct folio *folio, unsigned long nr)
+ {
+ 	int i = 0;
+ 
+@@ -2992,7 +2992,7 @@ static void remap_page(struct folio *folio, unsigned long nr, int flags)
+ 	if (!folio_test_anon(folio))
+ 		return;
+ 	for (;;) {
+-		remove_migration_ptes(folio, folio, RMP_LOCKED | flags);
++		remove_migration_ptes(folio, folio, true);
+ 		i += folio_nr_pages(folio);
+ 		if (i >= nr)
+ 			break;
+@@ -3345,7 +3345,7 @@ static void __split_huge_page(struct page *page, struct list_head *list,
+ 
+ 	if (nr_dropped)
+ 		shmem_uncharge(head->mapping->host, nr_dropped);
+-	remap_page(folio, nr, PageAnon(head) ? RMP_USE_SHARED_ZEROPAGE : 0);
++	remap_page(folio, nr);
+ 
+ 	for (i = 0; i < nr; i++) {
+ 		struct page *subpage = folio_dst_page(folio, i);
+@@ -3562,7 +3562,7 @@ int split_huge_page_to_list(struct page *page, struct list_head *list)
+ 		folio_ref_unfreeze(folio, 1 + extra_pins);
+ remap:
+ 		free_dst_pages(folio);
+-		remap_page(folio, folio_nr_pages(folio), 0);
++		remap_page(folio, folio_nr_pages(folio));
+ 	}
+ 
+ out_unlock:
+diff --git a/mm/migrate.c b/mm/migrate.c
+index b7cd1f7e6b..11a8a1599b 100644
+--- a/mm/migrate.c
++++ b/mm/migrate.c
+@@ -182,57 +182,13 @@ void putback_movable_pages(struct list_head *l)
+ }
+ EXPORT_SYMBOL_GPL(putback_movable_pages);
+ 
+-static bool try_to_map_unused_to_zeropage(struct page_vma_mapped_walk *pvmw,
+-					  struct folio *folio,
+-					  unsigned long idx)
+-{
+-	struct page *page = folio_page(folio, idx);
+-	bool contains_data;
+-	pte_t newpte;
+-	void *addr;
+-
+-	VM_BUG_ON_PAGE(PageCompound(page), page);
+-	VM_BUG_ON_PAGE(!PageAnon(page), page);
+-	VM_BUG_ON_PAGE(!PageLocked(page), page);
+-	VM_BUG_ON_PAGE(pte_present(*pvmw->pte), page);
+-
+-	if (folio_test_mlocked(folio) || (pvmw->vma->vm_flags & VM_LOCKED) ||
+-	    mm_forbids_zeropage(pvmw->vma->vm_mm))
+-		return false;
+-
+-	/*
+-	 * The pmd entry mapping the old thp was flushed and the pte mapping
+-	 * this subpage has been non present. If the subpage is only zero-filled
+-	 * then map it to the shared zeropage.
+-	 */
+-	addr = kmap_local_page(page);
+-	contains_data = memchr_inv(addr, 0, PAGE_SIZE);
+-	kunmap_local(addr);
+-
+-	if (contains_data)
+-		return false;
+-
+-	newpte = pte_mkspecial(pfn_pte(my_zero_pfn(pvmw->address),
+-					pvmw->vma->vm_page_prot));
+-	set_pte_at(pvmw->vma->vm_mm, pvmw->address, pvmw->pte, newpte);
+-
+-	dec_mm_counter(pvmw->vma->vm_mm, mm_counter(folio));
+-	return true;
+-}
+-
+-struct rmap_walk_arg {
+-	struct folio *folio;
+-	bool map_unused_to_zeropage;
+-};
+-
+ /*
+  * Restore a potential migration pte to a working pte entry
+  */
+ static bool remove_migration_pte(struct folio *dst,
+ 		struct vm_area_struct *vma, unsigned long addr, void *arg)
+ {
+-	struct rmap_walk_arg *rmap_walk_arg = arg;
+-	struct folio *src = rmap_walk_arg->folio;
++	struct folio *src = arg;
+ 	DEFINE_FOLIO_VMA_WALK(pvmw, src, vma, addr, PVMW_SYNC | PVMW_MIGRATION);
+ 
+ 	while (page_vma_mapped_walk(&pvmw)) {
+@@ -272,9 +228,6 @@ static bool remove_migration_pte(struct folio *dst,
+ 			continue;
+ 		}
+ #endif
+-		if (rmap_walk_arg->map_unused_to_zeropage &&
+-		    try_to_map_unused_to_zeropage(&pvmw, folio, idx))
+-			continue;
+ 
+ 		folio_get(folio);
+ 		pte = mk_pte(page, READ_ONCE(vma->vm_page_prot));
+@@ -350,21 +303,14 @@ static bool remove_migration_pte(struct folio *dst,
+  * Get rid of all migration entries and replace them by
+  * references to the indicated page.
+  */
+-void remove_migration_ptes(struct folio *src, struct folio *dst, int flags)
++void remove_migration_ptes(struct folio *src, struct folio *dst, bool locked)
+ {
+-	struct rmap_walk_arg rmap_walk_arg = {
+-		.folio = src,
+-		.map_unused_to_zeropage = flags & RMP_USE_SHARED_ZEROPAGE,
+-	};
+-
+ 	struct rmap_walk_control rwc = {
+ 		.rmap_one = remove_migration_pte,
+-		.arg = &rmap_walk_arg,
++		.arg = src,
+ 	};
+ 
+-	VM_BUG_ON_FOLIO((flags & RMP_USE_SHARED_ZEROPAGE) && (src != dst), src);
+-
+-	if (flags & RMP_LOCKED)
++	if (locked)
+ 		rmap_walk_locked(dst, &rwc);
+ 	else
+ 		rmap_walk(dst, &rwc);
+@@ -988,7 +934,7 @@ static int writeout(struct address_space *mapping, struct folio *folio)
+ 	 * At this point we know that the migration attempt cannot
+ 	 * be successful.
+ 	 */
+-	remove_migration_ptes(folio, folio, 0);
++	remove_migration_ptes(folio, folio, false);
+ 
+ 	rc = mapping->a_ops->writepage(&folio->page, &wbc);
+ 
+@@ -1151,7 +1097,7 @@ static void migrate_folio_undo_src(struct folio *src,
+ 				   struct list_head *ret)
+ {
+ 	if (page_was_mapped)
+-		remove_migration_ptes(src, src, 0);
++		remove_migration_ptes(src, src, false);
+ 	/* Drop an anon_vma reference if we took one */
+ 	if (anon_vma)
+ 		put_anon_vma(anon_vma);
+@@ -1390,7 +1336,7 @@ static int migrate_folio_move(free_folio_t put_new_folio, unsigned long private,
+ 		lru_add_drain();
+ 
+ 	if (old_page_state & PAGE_WAS_MAPPED)
+-		remove_migration_ptes(src, dst, 0);
++		remove_migration_ptes(src, dst, false);
+ 
+ out_unlock_both:
+ 	folio_unlock(dst);
+@@ -1529,7 +1475,7 @@ static int unmap_and_move_huge_page(new_folio_t get_new_folio,
+ 
+ 	if (page_was_mapped)
+ 		remove_migration_ptes(src,
+-			rc == MIGRATEPAGE_SUCCESS ? dst : src, 0);
++			rc == MIGRATEPAGE_SUCCESS ? dst : src, false);
+ 
+ unlock_put_anon:
+ 	folio_unlock(dst);
+diff --git a/mm/migrate_device.c b/mm/migrate_device.c
+index 38815d3dd7..1bebdfae22 100644
+--- a/mm/migrate_device.c
++++ b/mm/migrate_device.c
+@@ -422,7 +422,7 @@ static unsigned long migrate_device_unmap(unsigned long *src_pfns,
+ 			continue;
+ 
+ 		folio = page_folio(page);
+-		remove_migration_ptes(folio, folio, 0);
++		remove_migration_ptes(folio, folio, false);
+ 
+ 		src_pfns[i] = 0;
+ 		folio_unlock(folio);
+@@ -840,7 +840,7 @@ void migrate_device_finalize(unsigned long *src_pfns,
+ 
+ 		src = page_folio(page);
+ 		dst = page_folio(newpage);
+-		remove_migration_ptes(src, dst, 0);
++		remove_migration_ptes(src, dst, false);
+ 		folio_unlock(src);
+ 
+ 		if (is_zone_device_page(page))

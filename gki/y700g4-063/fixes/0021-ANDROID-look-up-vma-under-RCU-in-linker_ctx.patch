@@ -1,0 +1,65 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Suren Baghdasaryan <surenb@google.com>
+Date: Thu, 26 Jun 2025 20:10:38 +0000
+Subject: [PATCH] ANDROID: look up vma under RCU in linker_ctx()
+
+madvise_dontneed_single_vma() calls linker_ctx() to detect whether the
+madvise was initiated by the dynamic linker. This function requires
+mmap_lock in order to lookup the vma, however with recent changes we
+do not hold mmap_lock while executing MADV_DONTNEED. Lookup the vma
+under RCU instead to avoid lockdep warning.
+
+Bug: 425827225
+Change-Id: Ie5e0243f359b96292d4f32ee3299050b871dc6c5
+Signed-off-by: Suren Baghdasaryan <surenb@google.com>
+(cherry picked from commit 75a0fcbfdf35e712350c1c411c0735af125ab124)
+---
+ mm/pgsize_migration.c | 13 +++++++------
+ 1 file changed, 7 insertions(+), 6 deletions(-)
+
+diff --git a/mm/pgsize_migration.c b/mm/pgsize_migration.c
+index 3b020924a7..e9a6ba154b 100644
+--- a/mm/pgsize_migration.c
++++ b/mm/pgsize_migration.c
+@@ -167,8 +167,6 @@ static __always_inline bool str_has_suffix(const char *str, const char *suffix)
+  * VMAs of the current task.
+  *
+  * Returns true if in linker context, otherwise false.
+- *
+- * Caller must hold mmap lock in read mode.
+  */
+ static inline bool linker_ctx(void)
+ {
+@@ -180,14 +178,14 @@ static inline bool linker_ctx(void)
+ 	if (!regs)
+ 		return false;
+ 
+-	vma = find_vma(mm, instruction_pointer(regs));
++	vma = lock_vma_under_rcu(mm, instruction_pointer(regs));
+ 
+ 	/* Current execution context, the VMA must be present */
+ 	BUG_ON(!vma);
+ 
+ 	file = vma->vm_file;
+ 	if (!file)
+-		return false;
++		goto out;
+ 
+ 	if ((vma->vm_flags & VM_EXEC)) {
+ 		char buf[64];
+@@ -205,10 +203,13 @@ static inline bool linker_ctx(void)
+ 		 *
+ 		 * Check the base name (linker64).
+ 		 */
+-		if (!strcmp(kbasename(path), "linker64"))
++		if (!strcmp(kbasename(path), "linker64")) {
++			vma_end_read(vma);
+ 			return true;
++		}
+ 	}
+-
++out:
++	vma_end_read(vma);
+ 	return false;
+ }
+ 

@@ -9,7 +9,7 @@ import java.io.RandomAccessFile
 import java.security.MessageDigest
 
 /*
- * GKI kernels with Cam built in, published with each cam-v* release for the Y700 Gen5, Y700 Wuji and Y900 ROMs in
+ * GKI kernels with Cam built in, published with each cam-v* release for the Y700 Gen4, Gen5 and Wuji and Y900 ROMs in
  * gki/targets.json: gki-<target>-<version>.Image.xz (the kernel) and gki-<target>-<version>.json
  * (what it was built for). The Manager picks the build of its own version (else the newest older
  * one), reads its .json, and offers it when the device, ROM and stock kernel match, or another
@@ -66,7 +66,7 @@ data class GkiKernelInfo(
 )
 
 /** ro.product.model of the devices in gki/targets.json: the Install page has a GKI side on these. */
-val GKI_MODELS = setOf("TB323FU", "TB522FU", "TB324ZC")
+val GKI_MODELS = setOf("TB323FU", "TB522FU", "TB324ZC", "TB322FC")
 
 /** Models whose fixed kernel also has the patches against stutter: the Y900's series for 6.6 does not. */
 private val STUTTER_FIX_MODELS = setOf("TB323FU")

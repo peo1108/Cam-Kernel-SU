@@ -67,8 +67,8 @@ class FixesTest(unittest.TestCase):
                 names = sorted(n for n in os.listdir(folder) if n.endswith(".patch"))
                 yield t, [(n, open(os.path.join(folder, n), "rb").read()) for n in names]
 
-    def test_the_y700_and_y900_have_a_series(self):
-        self.assertEqual([t["id"] for t, _ in self.series()], ["y700g5-088", "y900g4-026"])
+    def test_which_targets_have_a_series(self):
+        self.assertEqual([t["id"] for t, _ in self.series()], ["y700g5-088", "y900g4-026", "y700g4-063"])
 
     def test_fixes_have_what_check_fixes_reads(self):
         for t in TARGETS:

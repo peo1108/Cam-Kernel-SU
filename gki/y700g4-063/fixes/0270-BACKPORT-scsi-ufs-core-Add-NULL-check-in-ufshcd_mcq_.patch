@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Chenyuan Yang <chenyuan0y@gmail.com>
+Date: Sat, 12 Apr 2025 14:59:09 -0500
+Subject: [PATCH] BACKPORT: scsi: ufs: core: Add NULL check in
+ ufshcd_mcq_compl_pending_transfer()
+
+Add a NULL check for the returned hwq pointer by ufshcd_mcq_req_to_hwq().
+
+This is similar to the fix in commit 74736103fb41 ("scsi: ufs: core: Fix
+ufshcd_abort_one racing issue").
+
+Change-Id: Iaeda9ecc92bf74a90105b76603e2a9de24ea571b
+Signed-off-by: Chenyuan Yang <chenyuan0y@gmail.com>
+Link: https://lore.kernel.org/r/20250412195909.315418-1-chenyuan0y@gmail.com
+Fixes: ab248643d3d6 ("scsi: ufs: core: Add error handling for MCQ mode")
+Reviewed-by: Peter Wang <peter.wang@mediatek.com>
+Reviewed-by: Bart Van Assche <bvanassche@acm.org>
+Signed-off-by: Martin K. Petersen <martin.petersen@oracle.com>
+Bug: 446695509
+(cherry picked from commit 08a966a917fe3d92150fa3cc15793ad5e57051eb)
+Signed-off-by: Bart Van Assche <bvanassche@google.com>
+
+[Together with 4f9cfc56216d, which brought ufshcd_mcq_req_to_hwq() here]
+(cherry picked from commit 59ad607e15a1b220d1ea9915879b370ee1ed6fee)
+---
+ drivers/ufs/core/ufshcd.c | 7 +++----
+ 1 file changed, 3 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
+index 528ed2b919..4f273dcd5d 100644
+--- a/drivers/ufs/core/ufshcd.c
++++ b/drivers/ufs/core/ufshcd.c
+@@ -5627,7 +5627,6 @@ static void ufshcd_mcq_compl_pending_transfer(struct ufs_hba *hba,
+ 	struct ufshcd_lrb *lrbp;
+ 	struct scsi_cmnd *cmd;
+ 	unsigned long flags;
+-	u32 hwq_num, utag;
+ 	int tag;
+ 
+ 	for (tag = 0; tag < hba->nutrs; tag++) {
+@@ -5637,9 +5636,9 @@ static void ufshcd_mcq_compl_pending_transfer(struct ufs_hba *hba,
+ 		    test_bit(SCMD_STATE_COMPLETE, &cmd->state))
+ 			continue;
+ 
+-		utag = blk_mq_unique_tag(scsi_cmd_to_rq(cmd));
+-		hwq_num = blk_mq_unique_tag_to_hwq(utag);
+-		hwq = &hba->uhq[hwq_num];
++		hwq = ufshcd_mcq_req_to_hwq(hba, scsi_cmd_to_rq(cmd));
++		if (!hwq)
++			continue;
+ 
+ 		if (force_compl) {
+ 			ufshcd_mcq_compl_all_cqes_lock(hba, hwq);

@@ -70,6 +70,21 @@
       "stock_kernel_sha256": "38c7a5ad9f694c80ede767f6c61e9c34de05c5b980f69a72cec9930a9b2ba392",
       "stock_boot_sha256": "60e7c9b29db704aa539f58c724291ea18ecb1f80bbe921861a94af400f34cb2b",
       "stock_init_boot_sha256": "1c02c517361936a946e9a5c9881e21871aeeb045007f4d67435e377e47d1bce8"
+    },
+    {
+      "id": "y700g4-063",
+      "model": "TB322FC",
+      "rom": "1.5.10.063",
+      "manifest": "gki/y700g4-063/manifest.xml",
+      "fixes": { "dir": "gki/y700g4-063/fixes", "branch": "android15-6.6-2025-10", "beta": true, "release": false },
+      "manifest_branch": "common-android15-6.6-2025-06",
+      "google_bid": "13680582",
+      "build_timestamp": "Mon Jun 23 07:30:57 UTC 2025",
+      "release": "6.6.89-android15-8-g14220ae4ce65-ab13680582-4k",
+      "version": "Linux version 6.6.89-android15-8-g14220ae4ce65-ab13680582-4k (kleaf@build-host) (Android (11368308, +pgo, +bolt, +lto, +mlgo, based on r510928) clang version 18.0.0 (https://android.googlesource.com/toolchain/llvm-project 477610d4d0d988e69dbc3fae4fe86bff3f07f2b5), LLD 18.0.0) #1 SMP PREEMPT Mon Jun 23 07:30:57 UTC 2025",
+      "stock_kernel_sha256": "d30c103948f302cbb5aec58c33ef9ec1aac16d692ecafff8a3346f0c8145b3ad",
+      "stock_boot_sha256": "29587643edc8c56afb808624d3a3b3500958adea3001c018291660487d490337",
+      "stock_init_boot_sha256": "9b677f4abd734e61c08804f2adda142ed4f5f895e36cbb3c1493aea70e5f7335"
     }
   ]
 }

@@ -16,7 +16,7 @@ use regex_lite::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
     env::var as env_var,
-    fs::{File, Permissions, canonicalize, remove_dir_all, set_permissions},
+    fs::{DirBuilder, File, Permissions, canonicalize, remove_dir_all, set_permissions},
     io::Cursor,
     path::{Path, PathBuf},
     process::Command,
@@ -31,7 +31,8 @@ use zip_extensions::inflate::zip_extract::zip_extract_file_to_memory;
 
 use crate::defs::{MODULE_DIR, MODULE_UPDATE_DIR, UPDATE_FILE_NAME};
 use crate::module::ModuleType::{Active, All};
-use std::os::unix::{prelude::PermissionsExt, process::CommandExt};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
 
 const INSTALLER_CONTENT: &str = include_str!("./installer.sh");
 const INSTALL_MODULE_SCRIPT: &str = concatcp!(
@@ -736,6 +737,37 @@ pub fn init_rc_module_ids() -> Vec<String> {
     ids
 }
 
+fn ensure_module_dir(dir: &str) -> Result<()> {
+    const MODE: u32 = 0o755;
+
+    // A trailing slash would follow a directory symlink even with O_NOFOLLOW
+    let dir = dir.trim_end_matches('/');
+    DirBuilder::new()
+        .recursive(true)
+        .mode(MODE)
+        .create(dir)
+        .with_context(|| format!("Failed to create {dir}"))?;
+
+    let file = File::options()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(dir)
+        .with_context(|| format!("Failed to open {dir}"))?;
+    if file.metadata()?.permissions().mode() & 0o7777 != MODE {
+        file.set_permissions(Permissions::from_mode(MODE))
+            .with_context(|| format!("Failed to chmod {dir}"))?;
+    }
+    Ok(())
+}
+
+pub fn init_module_dirs() {
+    for dir in [MODULE_DIR, MODULE_UPDATE_DIR] {
+        if let Err(e) = ensure_module_dir(dir) {
+            warn!("{e:#}");
+        }
+    }
+}
+
 /// Returns the ids of the modules moved into place.
 pub fn handle_updated_modules() -> Result<Vec<String>> {
     let modules_root = Path::new(MODULE_DIR);
@@ -875,8 +907,9 @@ fn install_module_to_system(zip: &str) -> Result<String> {
         humansize::format_size(zip_uncompressed_size, humansize::DECIMAL)
     );
 
-    // Ensure module directory exists and set SELinux context
-    ensure_dir_exists(defs::MODULE_UPDATE_DIR)?;
+    // Ensure module directories exist and set SELinux context
+    ensure_module_dir(defs::MODULE_DIR)?;
+    ensure_module_dir(defs::MODULE_UPDATE_DIR)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
 
     if let Err(e) = backup_installed_module(module_id) {
@@ -1005,7 +1038,7 @@ pub fn restore_module(id: &str) -> Result<()> {
 /// boot. `enabled` false leaves it disabled.
 pub fn stage_module_tree(src: &Path, id: &str, enabled: bool) -> Result<()> {
     validate_module_id(id)?;
-    ensure_dir_exists(defs::MODULE_UPDATE_DIR)?;
+    ensure_module_dir(defs::MODULE_UPDATE_DIR)?;
     setsyscon(defs::MODULE_UPDATE_DIR)?;
     let staged = Path::new(defs::MODULE_UPDATE_DIR).join(id);
     if staged.exists() {

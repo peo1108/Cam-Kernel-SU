@@ -173,9 +173,9 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.AppUninstall
 import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -392,7 +392,7 @@ private fun ModuleSortButton(uiState: ModuleUiState, actions: ModuleActions) {
             modifier = Modifier.morphAnchor(sortMorph),
         ) {
             MorphIcon(sortMorph) { Icon(
-                imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                imageVector = MiuixIcons.Symbol.Sort.toImageVector(),
                 tint = colorScheme.onSurface,
                 contentDescription = null
             ) }
@@ -1239,7 +1239,7 @@ fun ModuleItem(
                         imageVector = if (module.remove) {
                             MiuixIcons.Symbol.Undo.toImageVector()
                         } else {
-                            MiuixIcons.Symbol.Delete.toImageVector()
+                            MiuixIcons.Symbol.AppUninstall.toImageVector()
                         },
                         tint = actionIconTint,
                         contentDescription = null

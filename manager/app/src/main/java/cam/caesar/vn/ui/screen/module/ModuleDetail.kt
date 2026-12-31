@@ -51,7 +51,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.AppUninstall
 import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.icon.symbol.UploadCloud
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
@@ -278,7 +278,7 @@ private fun ModuleDetailButtons(
             )
         }
         DetailButton(
-            icon = if (module.remove) MiuixIcons.Symbol.Undo.toImageVector() else MiuixIcons.Symbol.Delete.toImageVector(),
+            icon = if (module.remove) MiuixIcons.Symbol.Undo.toImageVector() else MiuixIcons.Symbol.AppUninstall.toImageVector(),
             label = stringResource(if (module.remove) R.string.undo else R.string.uninstall),
             background = buttonBg,
             tint = tint,

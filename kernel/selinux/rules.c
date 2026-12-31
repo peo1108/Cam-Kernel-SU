@@ -192,6 +192,11 @@ void apply_kernelsu_rules()
     add_su_domain(db, KERNEL_SU_DOMAIN, KERNEL_SU_FILE);
     add_su_domain(db, KSU_LEGACY_DOMAIN, KSU_LEGACY_FILE);
 
+    if (ksu_update_sepolicy_len(db, &old_pol->policydb)) {
+        ksu_destroy_sepolicy(pol);
+        goto out_unlock;
+    }
+
     pol->latest_granting = old_pol->latest_granting + 1;
     rcu_assign_pointer(selinux_state.policy, pol);
     // the backup and pol are both copies of old_pol; pol only gained KSU's types
@@ -553,6 +558,10 @@ int handle_sepolicy(void __user *user_data, u64 data_len)
         }
         cmd_index++;
     }
+
+    ret = ksu_update_sepolicy_len(db, &old_pol->policydb);
+    if (ret)
+        goto out_drop_new_policy;
 
     pol->latest_granting = old_pol->latest_granting + 1;
     rcu_assign_pointer(selinux_state.policy, pol);

@@ -19,6 +19,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -38,6 +40,18 @@ internal val WEB_DOMAIN: String get() = Hidden.WEBUI_HOST
 private val KSU_SCHEME: String get() = Hidden.MODULE_API
 private const val CAM_SCHEME = "cam"
 private const val ICON_HOST = "icon"
+
+// Workaround: https://chromium-review.googlesource.com/c/chromium/src/+/9053421
+private fun retainBridgeWrappers(): String = """
+    (() => {
+        const api = window["${Hidden.MODULE_API}"];
+        if (!api) return;
+        const io = api.io();
+        Object.defineProperty(window, Symbol(), {
+            value: [io, api.pm(), io?.FileInputStream(), io?.FileOutputStream(), io?.RandomAccessFile()]
+        });
+    })();
+"""
 
 private fun loadDownloadJs(context: Context): String {
     // the script names the WebUI host as a placeholder (no upstream name in the APK)
@@ -216,6 +230,13 @@ internal suspend fun prepareWebView(
             // same bridge under our own name; module WebUIs still call the upstream one
             webView.addJavascriptInterface(webviewInterface, "cam")
             webView.addJavascriptInterface(downloadInterface, "cam_download")
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(
+                    webView,
+                    retainBridgeWrappers(),
+                    setOf("https://$WEB_DOMAIN"),
+                )
+            }
             webView.setDownloadListener { url, _, _, _, _ ->
                 downloadInterface.openExternal(url)
             }

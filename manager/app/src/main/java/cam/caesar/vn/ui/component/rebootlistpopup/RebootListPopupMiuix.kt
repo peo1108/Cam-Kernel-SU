@@ -15,7 +15,7 @@ import cam.caesar.vn.R
 import cam.caesar.vn.ui.component.CamIsValid
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close2
+import top.yukonga.miuix.kmp.icon.symbol.Power
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.symbol.toImageVector
 
@@ -28,7 +28,7 @@ fun RebootListPopupMiuix(
         val onReboot = rememberRebootAction()
         val icon: @Composable () -> Unit = {
             Icon(
-                imageVector = MiuixIcons.Symbol.Close2.toImageVector(),
+                imageVector = MiuixIcons.Symbol.Power.toImageVector(),
                 contentDescription = stringResource(id = R.string.reboot),
                 tint = colorScheme.onBackground
             )

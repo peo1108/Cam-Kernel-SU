@@ -150,7 +150,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.MoreCircle
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.icon.symbol.Notes
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme.colorScheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
@@ -318,7 +318,7 @@ private fun SuperUserSortButton(uiState: SuperUserUiState, actions: SuperUserAct
             modifier = Modifier.morphAnchor(sortMorph),
         ) {
             MorphIcon(sortMorph) { Icon(
-                imageVector = MiuixIcons.Symbol.Sort1.toImageVector(),
+                imageVector = MiuixIcons.Symbol.Sort.toImageVector(),
                 tint = colorScheme.onSurface,
                 contentDescription = stringResource(R.string.menu_sort)
             ) }

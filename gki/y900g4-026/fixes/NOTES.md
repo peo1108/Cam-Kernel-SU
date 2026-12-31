@@ -5,10 +5,11 @@
 on 2026-12-31). The rest comes from the stable branch (`linux-6.6.y`, 6.6.103 to 6.6.167), except 0188-0190, which are
 the Y700's (`y700g5-088/fixes`) for code Android backported from newer kernels and 6.6.y therefore never fixes.
 
-**Never booted on a Y900.** No device was at hand on 2026-12-31 (the plain kernel runs on one). `"release": false` in
-`targets.json` keeps it out of every release. To do with a device, in this order: `fastboot boot`, all ROM modules
+**Never booted on a Y900.** No device was at hand on 2026-12-31 (the plain kernel runs on one). Cam
+released it all the same in 1.2.8-beta.10, for devices that take test versions only (`"beta": true` in `targets.json`).
+To do with a device, in this order: `fastboot boot`, all ROM modules
 loaded, `warn_count` against the plain kernel, `scripts/device_smoke.sh`, Duck Detector, suspend, `/sdcard` and an exFAT
-drive, a day of use. Then delete the `release` line.
+drive, a day of use. Only then drop `beta`.
 
 The rules are those of the Y700 series: what an app can reach without root, what hangs the tablet or loses data. The
 Y700's patches against stutter (binder page installation, `MADV_DONTNEED` under the per-VMA lock) do not fit 6.6 and are

@@ -47,7 +47,7 @@
       "model": "TB522FU",
       "rom": "2.0.15.026",
       "manifest": "gki/y900g4-026/manifest.xml",
-      "fixes": { "dir": "gki/y900g4-026/fixes", "branch": "android15-6.6-2025-10", "beta": true, "release": false },
+      "fixes": { "dir": "gki/y900g4-026/fixes", "branch": "android15-6.6-2025-10", "beta": true },
       "manifest_branch": "common-android15-6.6-2025-10",
       "google_bid": "14350911",
       "build_timestamp": "Wed Oct 29 03:52:55 UTC 2025",

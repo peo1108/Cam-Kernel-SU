@@ -57,9 +57,9 @@ Image, and the stock `boot.img` / `init_boot.img` are `image/` of the ROM packag
 (`gki/out/y900g4-026-stock/`); the boot image round-trips through `pack_boot.py` to its stock
 sha256. The plain kernel runs on a Y900 (Cam, 2026-12-31).
 
-It has a fixed variant too (below), with its own series for 6.6 in `y900g4-026/fixes/`. That one has
-**never booted on a Y900**: `"release": false` keeps it out of the releases until it has. What to check
-with a device, and in which order, is at the top of its `NOTES.md`.
+It has a fixed variant too (below), with its own series for 6.6 in `y900g4-026/fixes/`. It is
+released since 1.2.8-beta.10, to devices that take test versions, though it had **not booted on a Y900** by then
+(Cam's decision, 2026-12-31). What to check with a device, and in which order, is at the top of its `NOTES.md`.
 
 ## Legion Y700 Wuji (TB324ZC)
 

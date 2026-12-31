@@ -1,6 +1,6 @@
 # Notes on the fixed series of the Y900
 
-197 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
+202 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
 `android15-6.6-2025-10`, the very branch the ROM was built from, which Google still fixes (220 commits after the ROM
 on 2026-12-31). The rest comes from the stable branch (`linux-6.6.y`, 6.6.103 to 6.6.167), except 0188-0190, which are
 the Y700's (`y700g5-088/fixes`) for code Android backported from newer kernels and 6.6.y therefore never fixes.
@@ -53,6 +53,16 @@ duplicate", "Fix !CONFIG_DMA_SHARED_BUFFER", "Clear task dmabuf_info on unshare"
 
 0108 with 0184 (its backport returned with the mutex held), 0116 with 0189, 0128 with 0134,
 0133 with 0152, 0147 with 0148, 0129 with 0162, 0115 with 0121 and 0173. 0185 and 0186 correct patches the ROM already has.
+
+## Hubs and external displays
+
+0198-0202 (added after 1.2.8-beta.10, asked for by Cam; nobody has reported a fault): hub removal, USB data through
+bounce buffers, EDID parsing, and two hubs that need link power management off (Lenovo ThinkPad USB-C Dock Gen2,
+VIA Labs 2109:2817). Display output through a hub was never tried on a Y900.
+
+Left out until a Y900 can test it: stable `0195c30c77` (swaps the DisplayPort role UCSI reports) and `af040c5b30` (sends the
+whole DisplayPort configuration). They change how the display is negotiated, and it is not known whether the ROM uses
+the kernel's UCSI DisplayPort code at all.
 
 ## Breaks the ROM's modules
 

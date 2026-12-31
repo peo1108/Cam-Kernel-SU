@@ -51,7 +51,8 @@ module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-
 
 ## Fourth batch, 2026-12-31
 
-From the stable branch up to 6.12.124, chosen by Cam. **Not booted on the tablet yet.**
+From the stable branch up to 6.12.124, chosen by Cam. **Not booted on the tablet yet.** Built as 33481 (`+dd2a5e`):
+version, config and `vmlinux.symvers` match, every structure in the BTF is the one of 33447, `qemu_gki_stress.sh` PASS.
 
 - network: 0172 an app could bind in front of another app's UDP socket on 127.0.0.1 and read its packets, 0182 an ICMP error
   sent from outside makes the kernel read an IPv4 route as an IPv6 one. Both two weeks old when taken: look for follow-ups

@@ -41,20 +41,8 @@ class GkiHomeStateTest {
     private fun choices(
         runningGki: Boolean = true,
         canUpdate: Boolean = false,
-        canUninstall: Boolean = true,
         check: GkiCheck? = null,
-    ) = GkiChoices(runningGki, offer, !runningGki, canUpdate, canUninstall, false, check)
-
-    @Test
-    fun camGkiHidesTheForeignKernelWarning() {
-        assertFalse(state(lkmMode = false, gki = choices()).showGkiWarning)
-    }
-
-    @Test
-    fun otherBuiltInKernelsKeepTheWarning() {
-        assertTrue(state(lkmMode = false, gki = null).showGkiWarning)
-        assertTrue(state(lkmMode = false, gki = choices(canUninstall = false)).showGkiWarning)
-    }
+    ) = GkiChoices(runningGki, offer, !runningGki, canUpdate, true, false, check)
 
     @Test
     fun gkiUpdateCard() {

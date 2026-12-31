@@ -20,6 +20,7 @@ Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM
 - camd (theo bản gốc): cài LKM thẳng vào máy không còn từ chối nhầm kernel 6.x có số bản vá nhỏ (ví dụ 6.6.0) là không phải GKI
 - App (theo bản gốc): mũi tên ở danh sách Superuser vẽ theo kiểu mũi tên của Miuix
 - App (theo bản gốc): thư viện giao diện Miuix 0.9.5-rc08, một số icon đổi theo
+- Trang chủ: bỏ thông báo "Bắt đầu từ v3.0.0, chế độ GKI sẽ chỉ được sử dụng trong môi trường thử nghiệm". Đây là câu của KernelSU gốc, không đúng với Cam: Cam vẫn làm và cung cấp kernel GKI
 
 ## 1.2.7 - 2026-12-18
 - Y700 Gen5 (ROM 088 và 043) và Y900 (ROM 2.0.15.026): cài kernel GKI có Cam tích hợp sẵn ngay trong app; rule ẩn root v40 theo Duck Detector bản 18/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới

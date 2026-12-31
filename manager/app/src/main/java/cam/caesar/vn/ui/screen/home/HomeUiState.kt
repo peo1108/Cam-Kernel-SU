@@ -48,10 +48,6 @@ data class HomeUiState(
     val isSELinuxPermissive: Boolean
         get() = systemInfo.selinuxStatus == "Permissive"
 
-    // Built into the kernel but not Cam's own GKI install (which keeps the stock boot to go back to)
-    val showGkiWarning: Boolean
-        get() = camVersion != null && lkmMode == false && gki?.canUninstall != true
-
     val showGkiUpdate: Boolean
         get() = gki?.canUpdate == true
 

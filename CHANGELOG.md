@@ -3,7 +3,7 @@
 Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM-DD` ở đây, nếu không workflow Release sẽ dừng. Dòng `- ` đầu tiên của mục là câu tóm tắt hiện trong thông báo.
 
 ## 1.2.8 - 2026-12-19
-- Y700 Gen5: thêm bản GKI Vá lỗi (thử nghiệm) với các bản vá bảo mật, chống treo và chống khựng; GKI Y700 Gen5 và Y900 cài được trên mọi ROM dùng chung kernel gốc, ví dụ ZUXOS 2.0.12.043; thêm GKI cho Y700 Wuji (TB324ZC); rule ẩn root v57 theo Duck Detector bản 26/12
+- Y700 Gen5: thêm bản GKI Vá lỗi (thử nghiệm) với các bản vá bảo mật, chống treo và chống khựng; GKI Y700 Gen5 và Y900 cài được trên mọi ROM dùng chung kernel gốc, ví dụ ZUXOS 2.0.12.043; thêm GKI cho Y700 Wuji (TB324ZC); rule ẩn root v58 theo Duck Detector bản 30/12; kernel nhận các bản sửa mới của bản gốc (LKM cần cài lại)
 ### Thay đổi
 - GKI (Y700 Gen5, thử nghiệm): thêm bản Vá lỗi bên cạnh bản Thường. Bản Thường vẫn là kernel gốc của ROM, giữ nguyên. Bản Vá lỗi là cùng kernel đó, thêm 171 bản vá ra sau kernel của ROM (119 từ Google, 52 từ nhánh Linux 6.12 ổn định): phần lớn là vá bảo mật và chống treo máy, còn lại giảm khựng khi app trả bộ nhớ. FPS trung bình không đổi. Chọn ở trang Cài đặt → GKI → Bản GKI, cả ba cách cài đều theo lựa chọn này; đổi qua lại không cần gỡ GKI. Chỉ hiện khi bật Nhận bản thử nghiệm. App chỉ nhắc cập nhật cho đúng bản máy đang chạy
 - GKI bản Vá lỗi (Y700 Gen5): so với beta.5 có thêm 52 bản vá cho lỗi làm treo máy, sập kernel hoặc mất dữ liệu, ở bộ nhớ, binder, mạng, thẻ nhớ và USB exFAT, bộ nhớ trong (f2fs), tay cầm và âm thanh USB. Trong đó có 3 bản sửa tiếp cho các bản vá đã có từ beta.3. Đang dùng bản Vá lỗi thì cập nhật kernel GKI ở trang Cài đặt rồi khởi động lại; bản Thường không đổi
@@ -13,9 +13,13 @@ Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM
 - Y700 Wuji (TB324ZC, ZUXOS 2.0.10.165): thêm kernel GKI bản Thường, cài trong app như Y700 Gen5. Kernel là đúng kernel gốc của ROM này (6.12.38), chỉ thêm Cam. Chưa thử trên máy thật
 - GKI: sau khi cập nhật ROM, cài lại GKI không còn bị từ chối vì bản boot gốc đã giữ là của ROM cũ
 - Trang Cài đặt: khi chưa có kernel GKI, app ghi rõ máy đang chạy ROM nào, kernel nào. Tài khoản chưa được mở bản Cam có GKI thì có câu báo riêng, không còn báo nhầm là do ROM
-- Rule ẩn root v57: theo Duck Detector tới bản 26/12 (4ff3b1cf). Phép dò mới nhắm Zygisk (rule SELinux mà Zygisk Next, ReZygisk, NeoZygisk thêm cho zygote), LSPosed (số lần đọc ghi lúc app khởi động) và module giấu vùng nhớ khỏi danh sách maps, không nhắm thứ Cam có
+- Rule ẩn root v58: theo Duck Detector tới bản 30/12 (2c38fc8b). Phép dò mới nhắm Zygisk (rule SELinux mà Zygisk Next, ReZygisk, NeoZygisk thêm cho zygote), LSPosed (số lần đọc ghi lúc app khởi động, cài thử APK không chữ ký), module giấu vùng nhớ khỏi danh sách maps và module ẩn ứng dụng, không nhắm thứ Cam có
+- Kernel (theo bản gốc): Ẩn SELinux che thêm số context trong sidtab_hash_stats và trả context qua cùng bộ nhớ đệm như máy gốc; đọc policy SELinux không còn lỗi sau khi Cam hoặc module thêm rule
+- camd (theo bản gốc): thư mục module luôn có quyền 0755; ghi hết dữ liệu xuống bộ nhớ trước khi khởi động lại mềm
+- WebUI của module (theo bản gốc): lệnh trả kết quả rất dài không còn bị mất, không còn lỗi do trình duyệt dọn mất cầu nối với app
 - camd (theo bản gốc): cài LKM thẳng vào máy không còn từ chối nhầm kernel 6.x có số bản vá nhỏ (ví dụ 6.6.0) là không phải GKI
 - App (theo bản gốc): mũi tên ở danh sách Superuser vẽ theo kiểu mũi tên của Miuix
+- App (theo bản gốc): thư viện giao diện Miuix 0.9.5-rc08, một số icon đổi theo
 
 ## 1.2.7 - 2026-12-18
 - Y700 Gen5 (ROM 088 và 043) và Y900 (ROM 2.0.15.026): cài kernel GKI có Cam tích hợp sẵn ngay trong app; rule ẩn root v40 theo Duck Detector bản 18/12; kernel nhận các bản sửa mới của bản gốc, thêm cứu hộ fastbootd bằng nút Tăng âm lượng (cần cài lại LKM); app lên thư viện giao diện Miuix mới

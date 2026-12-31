@@ -1,6 +1,6 @@
 # Notes on the fixed series of the Y900
 
-208 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
+217 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
 `android15-6.6-2025-10`, the very branch the ROM was built from, which Google still fixes (220 commits after the ROM
 on 2026-12-31). The rest comes from the stable branch (`linux-6.6.y`, 6.6.103 to 6.6.167), except 0188-0190, which are
 the Y700's (`y700g5-088/fixes`) for code Android backported from newer kernels and 6.6.y therefore never fixes.
@@ -29,7 +29,7 @@ together"). These grew, all used only by code inside the Image: `eventpoll`, `ta
 
 ## Edited by hand
 
-`BACKPORT:` in the subject of 0173-0192 and 0208 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI
+`BACKPORT:` in the subject of 0173-0192, 0208 and 0214 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI
 files (`android/`) are left out.
 
 - 0163: `ep->lock` is an rwlock here, so `write_lock_irq()` instead of `spin_lock_irq()`.
@@ -41,6 +41,7 @@ files (`android/`) are left out.
 - 0190: the variable is `ret` here.
 - 0191: only the UDP part, this kernel has no TCP fraglist segmentation.
 - 0192: without the indirect call wrapper around it.
+- 0214: without the erofs part.
 - 0208: `xhci_disable_slot()` and `xhci_free_virt_device()` instead of `xhci_disable_and_free_slot()`.
 
 ## Goes together
@@ -54,6 +55,11 @@ duplicate", "Fix !CONFIG_DMA_SHARED_BUFFER", "Clear task dmabuf_info on unshare"
 
 0108 with 0184 (its backport returned with the mutex held), 0116 with 0189, 0128 with 0134,
 0133 with 0152, 0147 with 0148, 0129 with 0162, 0115 with 0121 and 0173. 0185 and 0186 correct patches the ROM already has.
+
+0209-0217 (after 1.2.8-beta.11) do too: found while making the Y700 Gen4's series, by looking for stable commits whose
+`Fixes:` names a commit that is already in the ROM. `check_fixes.py` only does that for patches of the series. They correct
+the USB audio channel map (0209, 0212: an endless loop), a lock inversion in vsock (0210), UFS link recovery (0211), hub
+resume (0213), f2fs reads (0215, needs 0214), netlink (0216) and UDP segmentation (0217).
 
 ## Hubs and external displays
 

@@ -1,0 +1,60 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tal Zussman <tz2294@columbia.edu>
+Date: Tue, 10 Nov 2026 16:34:59 -0500
+Subject: [PATCH] BACKPORT: block: introduce bio_in_atomic()
+
+[ Upstream commit 8ed0831b5263e1aa48d99063795a1f20e4e69b50 ]
+
+Move the atomic context detection logic from erofs's z_erofs_in_atomic()
+into the block layer as bio_in_atomic(). This helper returns true when
+the current context is unsafe for sleeping bio completion handlers (e.g.,
+hard/soft IRQ, preempt-disabled).
+
+The logic was originally added to erofs in commit c99fab6e80b7 ("erofs:
+fix atomic context detection when !CONFIG_DEBUG_LOCK_ALLOC"). A
+subsequent patch will use it in the block layer's bio completion
+infrastructure, so move it to include/linux/bio.h where both subsystems
+can share it.
+
+Convert erofs to call the new bio_in_atomic() directly.
+
+Suggested-by: Christoph Hellwig <hch@infradead.org>
+Signed-off-by: Tal Zussman <tz2294@columbia.edu>
+Reviewed-by: Jan Kara <jack@suse.cz>
+Reviewed-by: Christoph Hellwig <hch@lst.de>
+Link: https://patch.msgid.link/20260730-blk-dontcache-v7-1-3e8e6850068d@columbia.edu
+Signed-off-by: Jens Axboe <axboe@kernel.dk>
+Stable-dep-of: a605d5d71a6d ("f2fs: fix to use bio_in_atomic() in f2fs_read_end_io()")
+Signed-off-by: Sasha Levin <sashal@kernel.org>
+[Without erofs, whose code differs here]
+(cherry picked from commit b43ce79e7080f9e2207bdc899ede6e0732043a45)
+---
+ include/linux/bio.h | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/include/linux/bio.h b/include/linux/bio.h
+index f193aef4fa..089008d1d2 100644
+--- a/include/linux/bio.h
++++ b/include/linux/bio.h
+@@ -438,6 +438,21 @@ static inline struct bio *bio_alloc(struct block_device *bdev,
+ 
+ void submit_bio(struct bio *bio);
+ 
++/**
++ * bio_in_atomic - check if the current context is unsafe for bio completion
++ *
++ * Return: %true in atomic contexts (e.g. hard/soft IRQ, preempt-disabled);
++ * %false when a bio can be safely completed in the current context.
++ */
++static inline bool bio_in_atomic(void)
++{
++	if (IS_ENABLED(CONFIG_PREEMPTION) && rcu_preempt_depth())
++		return true;
++	if (!IS_ENABLED(CONFIG_PREEMPT_COUNT))
++		return true;
++	return !preemptible();
++}
++
+ extern void bio_endio(struct bio *);
+ 
+ static inline void bio_io_error(struct bio *bio)

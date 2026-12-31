@@ -14,6 +14,7 @@ Mỗi bản phát hành (tag `cam-vX.Y.Z`) cần một mục `## X.Y.Z - YYYY-MM
 - Báo lỗi gửi từ app: ghi thêm máy đang chạy LKM hay GKI, bản Thường hay Vá lỗi, để tìm lỗi nhanh hơn
 - GKI (Y700 Gen5, Y900): trước đây chỉ cài được trên đúng các ROM có trong danh sách, nên máy chạy ZUXOS 2.0.12.043 bị báo chưa có kernel dù dùng cùng kernel với 088. Nay app nhận theo kernel gốc: lúc cài, Cam so kernel trong boot của máy từng byte với kernel gốc, đúng mới ghi, khác thì từ chối và không ghi gì. Vá file boot.img hoặc link ROM cũng nhận như vậy. Trên ROM không có trong danh sách, mục Gỡ LKM khỏi init_boot không hiện
 - Y700 Wuji (TB324ZC, ZUXOS 2.0.10.165): thêm kernel GKI bản Thường, cài trong app như Y700 Gen5. Kernel là đúng kernel gốc của ROM này (6.12.38), chỉ thêm Cam. Chưa thử trên máy thật
+- GKI bản Vá lỗi (Y900): sau beta.11 thêm 9 bản vá (tổng 217): cắm thiết bị âm thanh USB lỗi không còn làm kernel lặp vô tận, hết một lỗi khóa có thể gây treo ở vsock, và các bản sửa cho bộ nhớ UFS, hub USB, f2fs và mạng. Chưa thử trên máy thật
 - Y700 Gen4 (TB322FC, ZUXOS 1.5.10.063): thêm kernel GKI bản Thường, cài trong app như Y700 Gen5. Kernel là đúng kernel gốc của ROM này (6.6.89), chỉ thêm Cam. Chưa thử trên máy thật: chỉ cài khi có sẵn cách ghi lại boot gốc
 - GKI: sau khi cập nhật ROM, cài lại GKI không còn bị từ chối vì bản boot gốc đã giữ là của ROM cũ
 - Trang Cài đặt: khi chưa có kernel GKI, app ghi rõ máy đang chạy ROM nào, kernel nào. Tài khoản chưa được mở bản Cam có GKI thì có câu báo riêng, không còn báo nhầm là do ROM

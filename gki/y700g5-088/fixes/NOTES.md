@@ -1,9 +1,9 @@
 # Notes on the fixed series
 
-171 patches on top of the ROM's `1750f757fabe`. 119 come from `android16-6.12-2025-09` (Google's branch with
+183 patches on top of the ROM's `1750f757fabe`. 119 come from `android16-6.12-2025-09` (Google's branch with
 the same KMI, 5): 87 security fixes (0001-0087, picked from the commits after 2025-08-14), 22 against
-stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 52 come from the stable branch
-(0120-0171, "Third batch"). 0001-0109 booted and were
+stutter (0088-0109) and the second batch of security fixes (0110-0119, below). 64 come from the stable branch
+(0120-0171, "Third batch"; 0172-0183, "Fourth batch"). 0001-0109 booted and were
 measured on the TB323FU on 2026-12-22 (row 114 of `docs/CAM_CHANGES.md`).
 
 0110-0119 were built (33440, `+4434cc`: version, config and `vmlinux.symvers` match) and booted on the tablet
@@ -49,7 +49,30 @@ module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-
 
 0159-0167 were days to weeks old when taken (6.12.117 to 6.12.122): look for follow-ups.
 
+## Fourth batch, 2026-12-31
+
+From the stable branch up to 6.12.124, chosen by Cam. **Not booted on the tablet yet.**
+
+- network: 0172 an app could bind in front of another app's UDP socket on 127.0.0.1 and read its packets, 0182 an ICMP error
+  sent from outside makes the kernel read an IPv4 route as an IPv6 one. Both two weeks old when taken: look for follow-ups
+- USB: 0173, 0177 hub removal and hub status, 0174 with 0178 data and size of xHCI bounce buffers, 0183 the wrong
+  slot disabled, 0175 and 0176 no link power management for the Lenovo ThinkPad USB-C Dock Gen2 and the VIA Labs
+  2109:2817 hub
+- 0179 Wacom USB devices (CVE-2025-38253), 0180 profiling an app that exits (CVE-2025-38424), 0181 umount
+  (CVE-2025-38058): the first, third and fourth of what was "Undecided"
+
+External displays were left out by Cam (2026-12-31), all stable: `35f5c3bd1ee4`, `b3c58283258a`, `ac9f878c4680`,
+`d43c75a1571b`, `bc0b7bad79ef`, `64bd6ccc5799`, `4f5484d25f85` (EDID), and `5581e694d3a1` below. The Y900's series has some of them.
+
+Read in 6.12.124 and not taken: `e5f281c8a70f` (TLB flush counters) adds a field in the middle of `mm_struct`, which the
+ROM's modules use; `7a6afb2aafac` and `d5e62883e21e` need a congestion control set per route; `1551d168d477` needs
+CAP_NET_ADMIN; `7ec81991a63b` a TAP device in NAPI frags mode; `b47322154e9d`, `d93052c156ca`, `970599bf9483`,
+`6c8e075506bf`, `a755f707ab99` bring little here.
+
 ## Edited by hand
+
+- 0182, 0183 (`BACKPORT:`): 0182 goes around the TCP-AO checks this kernel has in `tcp_v4_err()`; 0183 uses
+  `xhci_disable_slot()` and `xhci_free_virt_device()` instead of `xhci_disable_and_free_slot()`.
 
 - 0136, 0141, 0153, 0163, 0165 (`BACKPORT:` in the subject) did not apply as they are: code around the change differs.
   0153 leaves out a change to a comment in `mm/vma.c`. 0146, 0156 and 0157 applied with fuzz.
@@ -248,18 +271,43 @@ From the CVE list of the second batch (2026-12-22), by reading, not by testing:
 - `5eb9c50e0c6d` only for PREEMPT_RT (2025-06-27 net: page_pool: Don't recycle into cache on PREEMPT_RT)
 - `73d01bcbf2aa` for servers with several NUMA nodes (2025-05-29 tcp: bring back NUMA dispersion in inet_ehash_locks_alloc())
 
+Read for the fourth batch:
+
+- `3c1295768ffa` other USB code, 0173-0178 and 0183 do not need it (2025-07-22 UPSTREAM: usb: hub: Don't try to recover devices lost during warm reset.)
+- `7d6f7afb0d93` perf, not what 0180 fixes (2025-07-14 UPSTREAM: perf/core: Clean up perf_try_init_event())
+- `50d296188b7c` reverted on the branch, or the revert (2025-07-13 Revert "usb: acpi: fix device link removal")
+- `21ed84930c16` reverted on the branch, or the revert (2025-07-11 UPSTREAM: Revert "usb: xhci: Implement xhci_handshake_check_state() helper")
+- `5b3ae3bcbe52` other USB code, 0173-0178 and 0183 do not need it (2025-07-11 BACKPORT: usb: xhci: Skip xhci_reset in xhci_resume if xhci is being removed)
+- `ccdc472b4df6` other USB code, 0173-0178 and 0183 do not need it (2025-07-10 Logitech C-270 even more broken)
+- `7cb875016032` reverted on the branch, or the revert (2025-07-10 usb: acpi: fix device link removal)
+- `9f7589318928` reverted on the branch, or the revert (2025-07-10 Revert "usb: xhci: Implement xhci_handshake_check_state() helper")
+- `8caccd2eac33` other USB code, 0173-0178 and 0183 do not need it (2025-07-10 usb: xhci: Skip xhci_reset in xhci_resume if xhci is being removed)
+- `b10a7953649b` mount propagation, not what 0181 fixes (2025-07-06 attach_recursive_mnt(): do not lock the covering tree when sliding something under it)
+- `614334d6e9a3` reverted on the branch, or the revert (2025-07-03 Revert "perf: Avoid the read if the count is already updated")
+- `fd199366bf38` perf, not what 0180 fixes (2025-06-27 perf/core: Fix WARN in perf_cgroup_switch())
+- `7335c33d621f` perf, not what 0180 fixes (2025-06-27 perf: Fix cgroup state vs ERROR)
+- `657003ced7f5` other USB code, 0173-0178 and 0183 do not need it (2025-06-19 usb: Flush altsetting 0 endpoints before reinitializating them after reset.)
+- `f351bb308501` perf, not what 0180 fixes (2025-06-19 perf: Ensure bpf_perf_link path is properly serialized)
+- `e1d02fe5040d` mount propagation, not what 0181 fixes (2025-06-19 fix propagation graph breakage by MOVE_MOUNT_SET_GROUP move_mount(2))
+- `1d792307191c` mount propagation, not what 0181 fixes (2025-06-19 path_overmount(): avoid false negatives)
+- `781bbc8252f7` perf, not what 0180 fixes (2025-06-19 perf/core: Fix broken throttling when max_samples_per_tick=1)
+- `23179d009cf5` other USB code, 0173-0178 and 0183 do not need it (2025-06-10 usb: quirks: Add NO_LPM quirk for SanDisk Extreme 55AE)
+- `887e39ac4704` reverted on the branch, or the revert (2025-05-29 perf: Avoid the read if the count is already updated)
+- `f29c876d72d7` perf, not what 0180 fixes (2025-05-29 perf/core: Clean up perf_try_init_event())
+- `3a75fe58a164` other USB code, 0173-0178 and 0183 do not need it (2025-05-29 usb: xhci: Don't change the status of stalled TDs on failed Stop EP)
+
 ### The stable branch
 
 `check_fixes.py` also lists the CVEs published after the commit of `vulns.git` named here that only the stable branch
 fixes, in the areas an app can reach (`STABLE_AREAS`, `STABLE_CORE` and `STABLE_KIND` in the script). Read its list, then
 write the new commit here.
 
-CVE list read up to `0742804fceffb40730dbf7ccfa32d03601c2b0c3` (2026-12-22).
+CVE list read up to `06c48c1eb05c79894b650fae7e0f450f20bf8fa3` (2026-12-31).
 
 It lists commits of the stable branch that correct or revert a patch of the series too, CVE or not. All of 6.12.31 to
-6.12.123 was searched for the 171 patches.
+6.12.124 was searched for the 183 patches.
 
-Stable branch read up to `013075f5de70b3c9e3d12bd3fd15e18faad91552` (6.12.123).
+Stable branch read up to `09a2004a91529cb0d1d87b7b0b10c9c344595113` (6.12.124).
 
 - `6767d70cf46f` openvswitch is not built in (2026-09-07 openvswitch: only skb_tx_error() a packet we are about to drop)
 - `17a586d2da5e` needs the private futex hash, which 6.12.30 does not have (2026-12-14 futex: Don't check lock_ptr of an unqueued requeue-PI waiter)
@@ -359,11 +407,6 @@ has no SIM and shares no network), long use.
 
 Not tested: games, performance and temperature, long use, 0168 with a USB audio device.
 
-## Undecided
+## Left out for Cam
 
-Read for the second batch and left for Cam to decide; all apply cleanly.
-
-- `a4f182ffa30c` CVE-2025-38253, tiny, only for Wacom USB devices (2025-07-06 HID: wacom: fix crash in wacom_aes_battery_handler())
 - `5581e694d3a1` CVE-2025-38391, tiny, only with a dock that names a pin assignment that does not exist (2025-07-10 usb: typec: altmodes/displayport: do not index invalid pin_assignments)
-- `456019adaa2f` CVE-2025-38424, a crash while profiling an app that exits; moves a call in do_exit() (2025-06-27 perf: Fix sample vs do_exit())
-- `8cafd7266fa0` CVE-2025-38058, a narrow race with umount (2025-05-29 __legitimize_mnt(): check for MNT_SYNC_UMOUNT should be under mount_lock)

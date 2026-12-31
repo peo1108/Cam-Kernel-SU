@@ -17,7 +17,7 @@ not ported.
 
 ## Checked without a device
 
-Build 33479 (2026-12-31, all 208 patches): `/proc/version`, config and `vmlinux.symvers` equal the ROM's, no compiler warning.
+Build 33486 (2026-12-31, all 217 patches; before it 33479 with 208): `/proc/version`, config and `vmlinux.symvers` equal the ROM's, no compiler warning.
 `scripts/qemu_gki_stress.sh`: PASS for it and for the plain 33398, no wrong result, no kernel complaint. QEMU has no
 Android and no vendor module, and does not reach most of the patched code.
 
@@ -56,7 +56,7 @@ duplicate", "Fix !CONFIG_DMA_SHARED_BUFFER", "Clear task dmabuf_info on unshare"
 0108 with 0184 (its backport returned with the mutex held), 0116 with 0189, 0128 with 0134,
 0133 with 0152, 0147 with 0148, 0129 with 0162, 0115 with 0121 and 0173. 0185 and 0186 correct patches the ROM already has.
 
-0209-0217 (after 1.2.8-beta.11) do too: found while making the Y700 Gen4's series, by looking for stable commits whose
+0209-0217 (1.2.8-beta.12) do too: found while making the Y700 Gen4's series, by looking for stable commits whose
 `Fixes:` names a commit that is already in the ROM. `check_fixes.py` only does that for patches of the series. They correct
 the USB audio channel map (0209, 0212: an endless loop), a lock inversion in vsock (0210), UFS link recovery (0211), hub
 resume (0213), f2fs reads (0215, needs 0214), netlink (0216) and UDP segmentation (0217).

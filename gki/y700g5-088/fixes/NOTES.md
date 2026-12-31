@@ -51,8 +51,13 @@ module CRCs. The hash in `(cherry picked from commit ...)` is the one of `linux-
 
 ## Fourth batch, 2026-12-31
 
-From the stable branch up to 6.12.124, chosen by Cam. **Not booted on the tablet yet.** Built as 33481 (`+dd2a5e`):
+From the stable branch up to 6.12.124, chosen by Cam. Built as 33481 (`+dd2a5e`):
 version, config and `vmlinux.symvers` match, every structure in the BTF is the one of 33447, `qemu_gki_stress.sh` PASS.
+
+On the tablet: the released 33483 (1.2.8-beta.11) through `fastboot boot`, once, about four minutes, 2026-12-31, ROM 088:
+505 modules, smoke 15/15, Duck 0 Danger (2 warnings, USB debugging), 324 rounds of writing and reading files back under
+load without a wrong byte, no oops. `warn_count` 7 (the two `clk/qcom` warnings of a `fastboot boot` start), 5 after a
+normal start of the installed kernel. Not tested: hubs, docks, Wacom, suspend, a day of use.
 
 - network: 0172 an app could bind in front of another app's UDP socket on 127.0.0.1 and read its packets, 0182 an ICMP error
   sent from outside makes the kernel read an IPv4 route as an IPv6 one. Both two weeks old when taken: look for follow-ups

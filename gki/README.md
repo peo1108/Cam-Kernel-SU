@@ -73,7 +73,18 @@ boots where a GBL in `efisp` starts it (it accepts a stale boot digest as long a
 kept, which `pack_boot.py` and camd do). A device rooted by re-signing `vbmeta` instead, without a GBL,
 would refuse it. Cam's TB324ZC starts through the GBL, like the TB323FU (Cam, 2026-12-24). Have the stock
 `boot` ready for EDL.
-It has no fixed variant: `y700g5-088/fixes/` is made for 6.12.30, `y900g4-026/fixes/` for 6.6.102.
+It has no fixed variant: `y700g5-088/fixes/` is made for 6.12.30, the other two series for 6.6.
+
+## Legion Y700 Gen4 (TB322FC)
+
+`y700g4-063`: ZUXOS 1.5.10.063 (PRC, Android 16) ships Google's android15-6.6 build 13680582 Image byte for byte
+(`common-android15-6.6-2025-06`, 6.6.89). It has the Y900's KMI but not its kernel (6.6.102), so neither device takes the
+other's. The stock images are `image/` of the ROM package (`gki/out/y700g4-063-stock/`); the boot image round-trips
+through `pack_boot.py` to its stock sha256. **Neither kernel has booted on a TB322FC** (2026-12-31, no device at hand):
+start with `fastboot boot`, and have the stock `boot` ready.
+
+Its fixed variant has its own series, `y700g4-063/fixes/`: the Y900's, plus the fixes Google made between the two kernels.
+`"release": false` keeps it out of releases until it has run on a device.
 
 ## Build (WSL or CI)
 
@@ -94,10 +105,10 @@ GKI signature blob and the AVB vbmeta behind it and updating the AVB footer, as 
 
 ## The fixed variant (`--fixed`)
 
-The plain kernel keeps the bugs of the ROM's. A target with `fixes` in `targets.json` (Y700 Gen5, Y900) has a
+The plain kernel keeps the bugs of the ROM's. A target with `fixes` in `targets.json` (Y700 Gen5, Y900, Y700 Gen4) has a
 second variant: the patches in `<target>/fixes/`, taken from the branch Google still maintains for the
-same KMI (`android16-6.12-2025-09`; Y900 `android15-6.6-2025-10`) and, for what apps can reach, from the stable
-branch (`linux-6.12.y`; Y900 `linux-6.6.y`), applied to
+same KMI (`android16-6.12-2025-09`; Y900 and Y700 Gen4 `android15-6.6-2025-10`) and, for what apps can reach, from the stable
+branch (`linux-6.12.y`; the other two `linux-6.6.y`), applied to
 the stock tree in name order. The three checks above hold
 for it too, so `uname -r`, the config and the module CRCs stay the ROM's. Only code in the Image can be
 fixed this way, not the modules in other partitions (Bluetooth, NFC, TLS). Design:

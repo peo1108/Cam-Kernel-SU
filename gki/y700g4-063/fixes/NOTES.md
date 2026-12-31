@@ -17,6 +17,17 @@ Duck Detector, suspend, `/sdcard` and an exFAT drive, a day of use.
 
 The rules are those of the other two series: what an app can reach without root, what hangs the tablet or loses data.
 
+## Checked without a device
+
+Build 33484 (2026-12-31, all 288 patches): `/proc/version`, config and `vmlinux.symvers` equal the ROM's.
+`scripts/qemu_gki_stress.sh`: PASS for it and for the plain 33483. QEMU has no Android and no vendor module, and does not
+reach most of the patched code.
+
+BTF compared with the stock Image. These grew or moved a field, all used only by code inside the Image: `usb_hub`
+(nothing outside `drivers/usb/core` uses it, and none of the 324 modules in the ROM's `vendor_boot` names a hub function;
+`vendor_dlkm` was not looked at), `eventpoll`, `decompress_io_ctx` (f2fs), `uvc_video` (USB gadget), `hid_data` (same size),
+`scsi_eh_save` (its functions are not in Google's `vmlinux.symvers`). `hid_descriptor` only names its fields differently.
+
 ## Edited by hand
 
 - 0027 (af_unix): this kernel has the old collector, so in `garbage.c` only the extra reference is no longer dropped.

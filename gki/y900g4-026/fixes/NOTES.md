@@ -14,6 +14,18 @@ The rules are those of the Y700 series: what an app can reach without root, what
 Y700's patches against stutter (binder page installation, `MADV_DONTNEED` under the per-VMA lock) do not fit 6.6 and are
 not ported.
 
+## Checked without a device
+
+Build 33475 (2026-12-31): `/proc/version`, config and `vmlinux.symvers` equal the ROM's, no compiler warning.
+`scripts/qemu_gki_stress.sh`: PASS for it and for the plain 33398, no wrong result, no kernel complaint. QEMU has no
+Android and no vendor module, and does not reach most of the patched code.
+
+The BTF of both Images was compared, because equal CRCs do not show a field hidden from genksyms. No structure the
+ROM's modules can use changed size or moved a field: `mm_struct` and `files_struct` keep their size (see "Goes
+together"). These grew, all used only by code inside the Image: `eventpoll`, `task_dma_buf_record_preload`,
+`decompress_io_ctx` (f2fs), `uvc_video` (USB gadget), `wacom_hdev_data` (and `hid_data` of `wacom_wac.h`, same size),
+`scsi_eh_save` ("Breaks the ROM's modules").
+
 ## Edited by hand
 
 `BACKPORT:` in the subject of 0173-0192 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI

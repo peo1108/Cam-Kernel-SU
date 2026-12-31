@@ -10,8 +10,8 @@ the one `check_fixes.py` reads. Three parts:
 - the Y900's series (`y900g4-026/fixes`), without the patches for code this kernel does not have (below)
 - later corrections of the first part, from the stable branch (6.6.y)
 
-**Never booted on a Y700 Gen4**, and neither was the plain kernel for it (2026-12-31, no device at hand). Therefore
-`"release": false` in `targets.json`: it is built by hand only. To do with a device, in this order: `fastboot boot` of the
+**Never booted on a Y700 Gen4**, and neither was the plain kernel for it (2026-12-31, no device at hand). Cam
+released it all the same in 1.2.8-beta.12, for devices that take test versions only (`"beta": true`). To do with a device, in this order: `fastboot boot` of the
 plain kernel, then of this one, all ROM modules loaded, `warn_count` against the plain kernel, `scripts/device_smoke.sh`,
 Duck Detector, suspend, `/sdcard` and an exFAT drive, a day of use.
 

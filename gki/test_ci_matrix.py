@@ -30,6 +30,7 @@ class CiMatrixTest(unittest.TestCase):
             jobs = [j["name"] for j in include(json.load(f)["targets"])]
         self.assertIn("y700g5-088-fixed", jobs)
         self.assertIn("y900g4-026", jobs)
+        self.assertIn("y700g4-063-fixed", jobs)
 
 
 if __name__ == "__main__":

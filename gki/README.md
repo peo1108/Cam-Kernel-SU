@@ -84,7 +84,8 @@ through `pack_boot.py` to its stock sha256. **Neither kernel has booted on a TB3
 start with `fastboot boot`, and have the stock `boot` ready.
 
 Its fixed variant has its own series, `y700g4-063/fixes/`: the Y900's, plus the fixes Google made between the two kernels.
-`"release": false` keeps it out of releases until it has run on a device.
+It is released since 1.2.8-beta.12, to devices that take test versions, before it ran on a device (Cam's decision,
+2026-12-31).
 
 ## Build (WSL or CI)
 

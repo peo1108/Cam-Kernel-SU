@@ -76,7 +76,7 @@
       "model": "TB322FC",
       "rom": "1.5.10.063",
       "manifest": "gki/y700g4-063/manifest.xml",
-      "fixes": { "dir": "gki/y700g4-063/fixes", "branch": "android15-6.6-2025-10", "beta": true, "release": false },
+      "fixes": { "dir": "gki/y700g4-063/fixes", "branch": "android15-6.6-2025-10", "beta": true },
       "manifest_branch": "common-android15-6.6-2025-06",
       "google_bid": "13680582",
       "build_timestamp": "Mon Jun 23 07:30:57 UTC 2025",

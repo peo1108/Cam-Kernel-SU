@@ -1,6 +1,6 @@
 # Notes on the fixed series of the Y900
 
-202 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
+208 patches on top of the ROM's `ab8eb70a71b8` (6.6.102, ZUXOS 2.0.15.026). 0001-0101 and 0193-0197 come from
 `android15-6.6-2025-10`, the very branch the ROM was built from, which Google still fixes (220 commits after the ROM
 on 2026-12-31). The rest comes from the stable branch (`linux-6.6.y`, 6.6.103 to 6.6.167), except 0188-0190, which are
 the Y700's (`y700g5-088/fixes`) for code Android backported from newer kernels and 6.6.y therefore never fixes.
@@ -29,7 +29,7 @@ together"). These grew, all used only by code inside the Image: `eventpoll`, `ta
 
 ## Edited by hand
 
-`BACKPORT:` in the subject of 0173-0192 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI
+`BACKPORT:` in the subject of 0173-0192 and 0208 (0163 was corrected later and keeps its title). Patches of the Google branch are unchanged, but their symbol list and ABI
 files (`android/`) are left out.
 
 - 0163: `ep->lock` is an rwlock here, so `write_lock_irq()` instead of `spin_lock_irq()`.
@@ -41,6 +41,7 @@ files (`android/`) are left out.
 - 0190: the variable is `ret` here.
 - 0191: only the UDP part, this kernel has no TCP fraglist segmentation.
 - 0192: without the indirect call wrapper around it.
+- 0208: `xhci_disable_slot()` and `xhci_free_virt_device()` instead of `xhci_disable_and_free_slot()`.
 
 ## Goes together
 
@@ -56,13 +57,17 @@ duplicate", "Fix !CONFIG_DMA_SHARED_BUFFER", "Clear task dmabuf_info on unshare"
 
 ## Hubs and external displays
 
-0198-0202 (added after 1.2.8-beta.10, asked for by Cam; nobody has reported a fault): hub removal, USB data through
+0198-0208 (added after 1.2.8-beta.10, asked for by Cam; nobody has reported a fault): hub removal, USB data through
 bounce buffers, EDID parsing, and two hubs that need link power management off (Lenovo ThinkPad USB-C Dock Gen2,
-VIA Labs 2109:2817). Display output through a hub was never tried on a Y900.
+VIA Labs 2109:2817); then six checks on what a controller, hub or device sends wrongly. 0207 builds on 0199. Display output through a hub was never tried on a Y900.
 
-Left out until a Y900 can test it: stable `0195c30c77` (swaps the DisplayPort role UCSI reports) and `af040c5b30` (sends the
-whole DisplayPort configuration). They change how the display is negotiated, and it is not known whether the ROM uses
-the kernel's UCSI DisplayPort code at all.
+Left out, all from the stable branch:
+
+- `0195c30c77e3` (swaps the DisplayPort role UCSI reports) and `af040c5b300c` (sends the whole DisplayPort configuration): they change
+  how the display is negotiated, and it is not known whether the ROM uses the kernel's UCSI DisplayPort code at all. Try
+  them when a Y900 and a hub are at hand.
+- `9a86cdb67594` corrects 0203, but also changes how a UCSI 1.0 controller enters the mode; 0203 alone stops the bad array index.
+- `07f8aaffee70` rewrites how a UCSI port is unregistered, which happens only when the driver goes away.
 
 ## Breaks the ROM's modules
 

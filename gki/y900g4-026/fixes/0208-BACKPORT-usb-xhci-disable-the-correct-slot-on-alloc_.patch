@@ -1,0 +1,51 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Xu Rao <raoxu@uniontech.com>
+Date: Thu, 5 Nov 2026 19:51:03 +0200
+Subject: [PATCH] BACKPORT: usb: xhci: disable the correct slot on alloc_dev
+ failure
+
+commit 2f2fe3201029ffc215b46ac40a0a9587715bc43a upstream.
+
+xhci_alloc_dev() stores the Slot ID returned by the Enable Slot command
+in the local slot_id variable.  udev->slot_id is updated only after
+xhci_alloc_virt_device() succeeds.
+
+If endpoint resource reservation or virtual device allocation fails
+before that update, the error path passes udev->slot_id to
+xhci_disable_and_free_slot().  During initial enumeration this is slot 0.
+When reallocating a device whose virtual device is missing or belongs to
+another usb_device, udev->slot_id may contain a stale Slot ID.
+The newly enabled slot can therefore remain active, or the wrong slot can
+be disabled.
+
+Pass slot_id, which identifies the slot enabled by this invocation.
+xhci_disable_and_free_slot() already handles a missing xhci->devs entry.
+
+Fixes: 3ffbba9511b4 ("USB: xhci: Allocate and address USB devices")
+Cc: stable@vger.kernel.org
+Signed-off-by: Xu Rao <raoxu@uniontech.com>
+Reviewed-by: Niklas Neronin <niklas.neronin@linux.intel.com>
+Signed-off-by: Mathias Nyman <mathias.nyman@linux.intel.com>
+Link: https://patch.msgid.link/20261105175106.241182-3-mathias.nyman@linux.intel.com
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Signed-off-by: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+(cherry picked from commit e2434cb70d19d35365bd47bb5cdad1ba14482eb5)
+---
+ drivers/usb/host/xhci.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/usb/host/xhci.c b/drivers/usb/host/xhci.c
+index 25778c2afa..e8b9746940 100644
+--- a/drivers/usb/host/xhci.c
++++ b/drivers/usb/host/xhci.c
+@@ -4143,8 +4143,8 @@ int xhci_alloc_dev(struct usb_hcd *hcd, struct usb_device *udev)
+ 	return 1;
+ 
+ disable_slot:
+-	xhci_disable_slot(xhci, udev->slot_id);
+-	xhci_free_virt_device(xhci, udev->slot_id);
++	xhci_disable_slot(xhci, slot_id);
++	xhci_free_virt_device(xhci, slot_id);
+ 
+ 	return 0;
+ }

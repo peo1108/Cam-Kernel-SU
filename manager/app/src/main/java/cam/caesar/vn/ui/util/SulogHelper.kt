@@ -17,6 +17,10 @@ private const val SULOG_FILE_PREFIX = "sulog-"
 private const val SULOG_FILE_SUFFIX = ".log"
 private val SULOG_FILE_NAME_REGEX = Regex("""$SULOG_FILE_PREFIX(\d{4}-\d{2}-\d{2})(?:-(\d+))?$SULOG_FILE_SUFFIX""")
 private const val NS_PER_MILLISECOND = 1_000_000L
+
+// Kernels before KernelSU #4140 wrote the uptime to ts_ns, newer ones Unix time. Anything below
+// this (September 2001) is an uptime: a Manager is often newer than the LKM or GKI it runs on.
+private const val SULOG_FIRST_UNIX_NS = 1_000_000_000_000_000_000L
 private val SULOG_TIMESTAMP_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
 data class SulogFile(
@@ -126,18 +130,11 @@ fun readSulogFile(path: String): List<String> {
 }
 
 fun parseSulogLines(lines: List<String>): List<SulogEntry> {
-    val currentTimeMillis = System.currentTimeMillis()
-    val uptimeMillis = SystemClock.uptimeMillis()
     val zoneId = ZoneId.systemDefault()
+    val nowMillis = System.currentTimeMillis()
+    val bootMillis = nowMillis - SystemClock.uptimeMillis()
     return lines.mapNotNull { line ->
-        line.takeIf { it.isNotBlank() }?.let {
-            parseSulogLine(
-                line = it,
-                currentTimeMillis = currentTimeMillis,
-                uptimeMillis = uptimeMillis,
-                zoneId = zoneId,
-            )
-        }
+        line.takeIf { it.isNotBlank() }?.let { parseSulogLine(it, zoneId, bootMillis, nowMillis) }
     }
 }
 
@@ -158,9 +155,9 @@ fun buildVisibleSulogEntries(
 
 fun parseSulogLine(
     line: String,
-    currentTimeMillis: Long = System.currentTimeMillis(),
-    uptimeMillis: Long = -1L,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    bootMillis: Long? = null,
+    nowMillis: Long = System.currentTimeMillis(),
 ): SulogEntry {
     val fields = parseKeyValueLine(line)
     val eventType = when (fields["type"]) {
@@ -175,17 +172,11 @@ fun parseSulogLine(
         SulogEventType.DaemonEvent -> "daemon_restart_${fields["restart"]}_${fields["boot_id"]}"
         else -> fields["seq"] ?: line
     }
-    val timestampText = parseSulogTimestampText(
-        timestampNs = fields["ts_ns"],
-        currentTimeMillis = currentTimeMillis,
-        uptimeMillis = uptimeMillis,
-        zoneId = zoneId,
-    )
     return SulogEntry(
         key = key,
         eventType = eventType,
         rawLine = line,
-        timestampText = timestampText,
+        timestampText = parseSulogTimestampText(fields["ts_ns"], zoneId, bootMillis, nowMillis),
         fields = fields,
     )
 }
@@ -302,20 +293,22 @@ private fun appendHexEscapedSulogChar(line: String, xIndex: Int, value: StringBu
 
 internal fun parseSulogTimestampText(
     timestampNs: String?,
-    currentTimeMillis: Long = System.currentTimeMillis(),
-    uptimeMillis: Long = -1L,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    bootMillis: Long? = null,
+    nowMillis: Long = System.currentTimeMillis(),
 ): String? {
     val timestampNanos = timestampNs?.toLongOrNull() ?: return null
-    if (timestampNanos < 0 || uptimeMillis < 0) return null
+    if (timestampNanos < 0) return null
 
-    val bootTimeMillis = currentTimeMillis - uptimeMillis
-    if (bootTimeMillis < 0) return null
+    val timestampMillis = timestampNanos / NS_PER_MILLISECOND
+    val eventMillis = if (timestampNanos >= SULOG_FIRST_UNIX_NS) {
+        timestampMillis
+    } else {
+        // later than now: an uptime from an earlier, longer boot, which cannot be placed
+        bootMillis?.plus(timestampMillis)?.takeIf { it in 0..nowMillis } ?: return null
+    }
 
-    val eventTimeMillis = bootTimeMillis + (timestampNanos / NS_PER_MILLISECOND)
-    if (eventTimeMillis < 0) return null
-
-    return Instant.ofEpochMilli(eventTimeMillis)
+    return Instant.ofEpochMilli(eventMillis)
         .atZone(zoneId)
         .format(SULOG_TIMESTAMP_FORMATTER)
 }
